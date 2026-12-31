@@ -2,6 +2,7 @@ import { clean, wait } from './text.js';
 
 let libPDF;
 export function addText(ctx, src, text) {
+  ctx.signal.throwIfAborted();
   let trimmed = text.replace(/\u0000/g, '').trim();
   if (trimmed.length < 2) return;
   if (ctx.extent >= 2000000) return;
@@ -37,13 +38,24 @@ function para(p) {
       .join(''),
   );
 }
+// Notepad lưu "Unicode" là UTF-16; file tiếng Việt cũ thường là Windows-1258
+function decode(ctx, name, data) {
+  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder('utf-16le').decode(data);
+  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder('utf-16be').decode(data);
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(data);
+  } catch {
+    ctx.notes.push(name + ' · File không phải UTF-8. Hãy kiểm tra lại dấu tiếng Việt trong thẻ.');
+    return new TextDecoder('windows-1258').decode(data).normalize('NFC');
+  }
+}
 export async function readDoc(ctx, name, data) {
   let suffix = name.split('.').pop().toLowerCase(),
     start = ctx.docs.length;
   ctx.status('Đang đọc ' + name + '…');
   await wait();
   if (['txt', 'md', 'tsv'].includes(suffix)) {
-    addText(ctx, name, new TextDecoder().decode(data));
+    addText(ctx, name, decode(ctx, name, data));
   } else if (suffix === 'docx' || suffix === 'pptx' || suffix === 'zip') {
     let zip = await unzip(data);
     if (suffix === 'zip') {
@@ -53,7 +65,7 @@ export async function readDoc(ctx, name, data) {
       if (!files.length) throw Error('ZIP không có tệp hỗ trợ.');
       if (files.length > 80) ctx.notes.push('Chỉ đọc tối đa 80 tệp trong ZIP.');
       for (let f of files.slice(0, 80)) {
-        if (ctx.extent >= 2e6) break;
+        if (ctx.extent >= 2e6 || ctx.signal.aborted) break;
         try {
           await readDoc(ctx, f.name.split('/').pop(), await unpack(ctx, f, 'uint8array'));
         } catch (e) {

@@ -8,7 +8,8 @@ const root = new URL('..', import.meta.url);
 export const html = () => readFileSync(new URL('study.html', root), 'utf8');
 export function version() {
   const hash = createHash('sha256');
-  for (const name of readdirSync(new URL('study/', root)).sort()) hash.update(readFileSync(new URL('study/' + name, root)));
+  for (const name of readdirSync(new URL('study/', root)).sort())
+    hash.update(readFileSync(new URL('study/' + name, root)));
   return hash.digest('hex').slice(0, 8);
 }
 

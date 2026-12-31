@@ -1,4 +1,4 @@
-import { clean, key } from './text.js';
+import { clean, key, tidy } from './text.js';
 
 const stop = new Set(
   'là của và trong để từ cho các một với những này khi có thể được về không người chúng theo làm như đó đã sẽ đang cũng vào trên ra tại dưới hay cùng mỗi chỉ dùng giúp bằng qua đến sau hoặc được thì việc tính dụng liệu cho vậy thành phải nếu cái hai cả phần cách rất khác bạn ví dụ giữa nhiều lại hơn bài sẽ thường theo đó nó mà như the an and of from into with are has have that using for you your this these by which they such can also will was when is its about not who where how what why use this those more some each them been'.split(
@@ -64,7 +64,7 @@ export function extract(docs, limit) {
           !/^(khái niệm|thuật ngữ|câu hỏi|từ khóa|term)$/i.test(fields[0])
         ) {
           let [u, v] = fields;
-          let direct = u.endsWith('?') || u.includes('____') || /\.tsv$/i.test(src);
+          let direct = u.endsWith('?') || u.includes('____');
           push(
             direct ? u : 'Khái niệm nào phù hợp với mô tả sau?\n' + v,
             direct ? v : u,
@@ -204,4 +204,25 @@ export function extract(docs, limit) {
     if (chosen.length >= limit) break;
   }
   return chosen;
+}
+
+// File TSV đã là bộ thẻ: nhập đủ và giữ nguyên chữ, không qua bộ tạo câu hỏi
+export function importTsv(docs, notes) {
+  const cards = [],
+    seen = new Set();
+  let skipped = 0;
+  for (const { src, text } of docs)
+    for (const [i, line] of text.split(/\r?\n/).entries()) {
+      if (!line.trim()) continue;
+      const [q = '', a = ''] = line.split('\t').map((s) => tidy(s).replace(/^'(?='*[=+\-@])/, ''));
+      if (!i && /^(khái niệm|thuật ngữ|câu hỏi|từ khóa|term|question|front)$/i.test(q)) continue;
+      if (!key(q) || !key(a) || seen.has(key(q))) {
+        skipped++;
+        continue;
+      }
+      seen.add(key(q));
+      cards.push({ q, a, text: q + ' ' + a, src, score: 115, kind: 'pair' });
+    }
+  if (skipped) notes.push('Bỏ ' + skipped + ' dòng TSV thiếu cột hoặc trùng câu hỏi.');
+  return cards;
 }

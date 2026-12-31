@@ -15,7 +15,9 @@ export async function launch() {
     try {
       const path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
       const body = await readFile(join(ROOT, path));
-      res.writeHead(200, { 'content-type': (types[extname(path)] || 'application/octet-stream') + '; charset=utf-8' });
+      res.writeHead(200, {
+        'content-type': (types[extname(path)] || 'application/octet-stream') + '; charset=utf-8',
+      });
       res.end(body);
     } catch {
       res.writeHead(404).end();
@@ -34,7 +36,10 @@ export async function open(env, options = {}) {
   page.outside = [];
   page.on('pageerror', (e) => page.errors.push(e.message));
   page.on('dialog', (d) => (page.errors.push('dialog ' + d.message()), d.dismiss()));
-  page.on('request', (r) => /^https?:/.test(r.url()) && !r.url().startsWith(env.url) && page.outside.push(r.url()));
+  page.on(
+    'request',
+    (r) => /^https?:/.test(r.url()) && !r.url().startsWith(env.url) && page.outside.push(r.url()),
+  );
   await page.goto(env.url + 'study.html');
   await page.waitForSelector('#build');
   return page;
@@ -61,7 +66,11 @@ export async function upload(page, files, limit = '20') {
   await settled(page);
 }
 
-export const file = (name, buffer) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(buffer) });
+export const file = (name, buffer) => ({
+  name,
+  mimeType: 'application/octet-stream',
+  buffer: Buffer.from(buffer),
+});
 
 export const decks = (page) =>
   page.evaluate(
@@ -80,5 +89,8 @@ export const decks = (page) =>
 export async function pick(page, right = true) {
   const [deck] = await decks(page);
   const { a, k } = deck.session.choice;
-  await page.locator('.ans').nth(right ? k : (k + 1) % a.length).click();
+  await page
+    .locator('.ans')
+    .nth(right ? k : (k + 1) % a.length)
+    .click();
 }

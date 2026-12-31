@@ -1,5 +1,5 @@
-import { clean, esc, key, mix, uid, wait } from './text.js';
-import { extract } from './extract.js';
+import { esc, key, mix, tidy, uid, wait } from './text.js';
+import { extract, importTsv } from './extract.js';
 import { addText, readDoc } from './read.js';
 import { run } from './store.js';
 
@@ -11,6 +11,8 @@ let selections = [],
   deck,
   cache = [],
   busy = false,
+  abort,
+  writes = 0,
   part = 0,
   timer;
 function toast(t) {
@@ -20,14 +22,46 @@ function toast(t) {
   timer = setTimeout(() => ($('tip').className = ''), 3800);
 }
 async function db(op, value) {
+  if (op !== 'getAll') writes++;
   try {
-    return await run(op, value);
+    const result = await run(op, value);
+    if (op !== 'getAll') otherTabs.postMessage(0);
+    return result;
   } catch {
     store.ok = false;
     toast('Không thể lưu trên trình duyệt. Hãy xuất bộ thẻ để giữ lại.');
     return [];
   }
 }
+// Tab khác vừa lưu thì nạp lại, nếu không lần lưu sau ở tab này sẽ ghi đè tiến độ của tab đó
+const otherTabs = new BroadcastChannel('lat-the');
+async function refresh() {
+  if (busy || !store.ok) return;
+  let seen, all;
+  do {
+    seen = writes;
+    all = await db('getAll');
+  } while (seen !== writes);
+  const stamp = (list) => list.map((d) => d.id + d.time).join();
+  all.sort((x, y) => y.time - x.time);
+  if (busy || !store.ok || stamp(all) === stamp(cache)) return;
+  cache = all;
+  if (!deck) return $('library') && ($('library').innerHTML = library());
+  const latest = all.find((d) => d.id === deck.id);
+  if (!latest) {
+    home(true);
+    return toast('Bộ học này đã bị xóa ở tab khác.');
+  }
+  if (latest.time === deck.time) return;
+  const moved = latest.cards.length !== deck.cards.length;
+  deck = latest;
+  modal.close();
+  if (deck.session && app.querySelector('.progress')) render();
+  else if ($('records') || app.querySelector('.progress') || moved) view(); // còn lại là trang kết quả, giữ nguyên
+  toast('Bộ học vừa được cập nhật ở tab khác.');
+}
+otherTabs.onmessage = refresh;
+document.addEventListener('visibilitychange', () => document.hidden || refresh());
 function status(s) {
   $('status').textContent = s;
 }
@@ -45,9 +79,8 @@ function home(scroll = false) {
   selections = [];
   app.innerHTML = `<section class="hero"><div><div class="label">Góc tự học</div><h1>Biến tài liệu thành bài ôn</h1><p>Tải bài giảng hoặc dán ghi chú để tạo thẻ ghi nhớ và câu hỏi trắc nghiệm. Mở lại từng đoạn gốc khi cần kiểm tra đáp án.</p></div><svg viewBox="0 0 250 146" aria-hidden="true"><g transform="rotate(-13 110 78)"><rect x="29" y="14" width="151" height="109" rx="14" fill="#59978c"/><rect x="47" y="21" width="152" height="109" rx="14" fill="#cef79f" stroke="#113c44" stroke-width="3"/></g><g transform="rotate(9 135 72)"><rect x="68" y="18" width="151" height="109" rx="14" fill="#fcfffa" stroke="#113c44" stroke-width="3"/><path d="M86 43h46M86 65h82M86 81h70M86 97h47" stroke="#9fc7b9" stroke-width="7" stroke-linecap="round"/><path d="M86 43h42" stroke="#13685c" stroke-width="7" stroke-linecap="round"/><circle cx="200" cy="100" r="26" fill="#09685c"/><path d="M188 100l9 8 15-19" fill="none" stroke="#cbf596" stroke-width="5" stroke-linecap="round"/></g><path d="M28 4v20M18 14h20M229 19v14M222 26h14" stroke="#caf490" stroke-width="3"/></svg></section>
 <div class="split"><section class="panel"><div class="tabs"><button id="ft" class="on" data-act="tab" data-arg="0">Tải tài liệu</button><button id="pt" data-act="tab" data-arg="1">Dán văn bản</button></div><div id="fileBox"><input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv" ><button id="drop" class="drop" data-act="browse"><svg width="42" height="42" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="22" fill="#d5f0df"/><path d="M22 27V11m-7 7 7-7 7 7M11 26v6h22v-6" fill="none" stroke="#09685c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Chọn file hoặc kéo thả vào đây</strong><small>PDF · DOCX · PPTX · TXT · MD · TSV · ZIP</small></button><div id="chosen" class="filelist"></div><small>Tối đa 250 MB tổng cộng. PDF cần có lớp văn bản.</small></div><div id="textBox" hidden><textarea id="paste" maxlength="2000000" placeholder="Dán ghi chú hoặc các cặp thuật ngữ và định nghĩa, mỗi cặp một dòng…"></textarea><small>Gợi ý &nbsp; DNS là hệ thống phân giải tên miền thành địa chỉ IP.</small></div><div class="block"><button class="flat" data-act="demo">Thử với ghi chú mẫu về CNTT</button></div></section>
-<section class="panel"><h2>Tạo bộ học</h2><label class="field">Tên bộ học<input type="text" maxlength="90" id="title" placeholder="Tự đặt theo tên tài liệu"></label><label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label><button class="primary wide block" id="build" data-act="generate">Phân tích và tạo bộ học</button><p class="muted small block">Web nhận diện thuật ngữ và ẩn từ khóa trong câu. Số thẻ tùy nội dung. Bạn có thể sửa từng thẻ trước khi luyện.</p><div class="warn" id="status" role="status"></div></section></div>
-<div class="spread sp" id="lib"><h2>Bộ đã lưu <span class="tag">${cache.length}</span></h2><span class="small muted">${store.ok ? 'Trên trình duyệt này' : 'Tạm thời trong phiên này'}</span></div>
-${cache.length ? '<div class="decks">' + cache.map((d, i) => '<button class="deck" data-act="openSet" data-arg="' + i + '"><div class="spread"><span class="tag">' + d.cards.length + ' thẻ</span><small>' + new Date(d.time).toLocaleDateString('vi-VN') + '</small></div><h3>' + esc(d.title) + '</h3><div>' + progress(d) + '<small>' + d.cards.filter((c) => c.know).length + ' đã nhớ · ' + d.cards.filter((c) => c.wrong).length + ' câu sai</small></div></button>').join('') + '</div>' : '<div class="empty muted">Bộ học đầu tiên sẽ xuất hiện ở đây. Khi đổi thiết bị, bạn có thể xuất thẻ và nhập lại bằng file TSV.</div>'}`;
+<section class="panel"><h2>Tạo bộ học</h2><label class="field">Tên bộ học<input type="text" maxlength="90" id="title" placeholder="Tự đặt theo tên tài liệu"></label><label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label><button class="primary wide block" id="build" data-act="generate">Phân tích và tạo bộ học</button><p class="muted small block">Web nhận diện thuật ngữ và ẩn từ khóa trong câu. Số thẻ tùy nội dung, file TSV được nhập đủ mọi thẻ. Bạn có thể sửa từng thẻ trước khi luyện.</p><div class="warn" id="status" role="status"></div><button class="wide" id="cancel" data-act="cancel" hidden>Hủy</button></section></div>
+<div id="library">${library()}</div>`;
   $('files').onchange = (e) => {
     chooseFiles(e.target.files);
     e.target.value = '';
@@ -63,8 +96,12 @@ ${cache.length ? '<div class="decks">' + cache.map((d, i) => '<button class="dec
     drop.classList.remove('over');
     chooseFiles(e.dataTransfer.files);
   };
-  if (scroll) $('lib').scrollIntoView();
+  if (scroll) $('library').scrollIntoView();
   else window.scrollTo(0, 0);
+}
+function library() {
+  return `<div class="spread sp"><h2>Bộ đã lưu <span class="tag">${cache.length}</span></h2><span class="small muted">${store.ok ? 'Trên trình duyệt này' : 'Tạm thời trong phiên này'}</span></div>
+${cache.length ? '<div class="decks">' + cache.map((d, i) => '<button class="deck" data-act="openSet" data-arg="' + i + '"><div class="spread"><span class="tag">' + d.cards.length + ' thẻ</span><small>' + new Date(d.time).toLocaleDateString('vi-VN') + '</small></div><h3>' + esc(d.title) + '</h3><div>' + progress(d) + '<small>' + d.cards.filter((c) => c.know).length + ' đã nhớ · ' + d.cards.filter((c) => c.wrong).length + ' câu sai</small></div></button>').join('') + '</div>' : '<div class="empty muted">Bộ học đầu tiên sẽ xuất hiện ở đây. Khi đổi thiết bị, bạn có thể xuất thẻ và nhập lại bằng file TSV.</div>'}`;
 }
 function progress(d) {
   return (
@@ -115,8 +152,19 @@ async function generate() {
     return status('Tổng dung lượng vượt 250 MB. Hãy chia thành nhiều lượt.');
   busy = true;
   $('build').disabled = true;
+  $('cancel').hidden = false;
   status('Đang đọc tài liệu…');
-  const ctx = { docs: [], notes: [], extent: 0, bytes: 0, status },
+  abort = new AbortController();
+  const { signal } = abort,
+    stopped = new Promise((_, fail) => (signal.onabort = () => fail(Error('Đã hủy.'))));
+  const ctx = {
+      docs: [],
+      notes: [],
+      extent: 0,
+      bytes: 0,
+      signal,
+      status: (s) => signal.aborted || status(s),
+    },
     { docs, notes } = ctx;
   try {
     if (pasted) addText(ctx, 'Văn bản đã dán', txt);
@@ -124,8 +172,9 @@ async function generate() {
       for (let f of selections) {
         try {
           if (ctx.extent >= 2e6) break;
-          await readDoc(ctx, f.name, new Uint8Array(await f.arrayBuffer()));
+          await Promise.race([readDoc(ctx, f.name, new Uint8Array(await f.arrayBuffer())), stopped]);
         } catch (e) {
+          signal.throwIfAborted();
           notes.push(
             f.name +
               ' · ' +
@@ -136,7 +185,15 @@ async function generate() {
     if (ctx.extent >= 2e6) notes.push('Đã đạt giới hạn 2 triệu ký tự. Hãy chia tài liệu thành từng phần.');
     status('Đang tìm ý chính và tạo câu hỏi…');
     await wait();
-    let cards = extract(docs, limit);
+    const isTsv = (d) => /\.tsv$/i.test(d.src),
+      cards = importTsv(docs.filter(isTsv), notes),
+      have = new Set(cards.map((c) => key(c.q)));
+    cards.push(
+      ...extract(
+        docs.filter((d) => !isTsv(d)),
+        limit,
+      ).filter((c) => !have.has(key(c.q))),
+    );
     if (!cards.length)
       return status(
         notes.slice(0, 3).join(' ') +
@@ -158,10 +215,13 @@ async function generate() {
     selections = [];
     view();
   } catch (e) {
-    status('Chưa thể tạo bộ học. ' + e.message);
+    status(signal.aborted ? 'Đã hủy.' : 'Chưa thể tạo bộ học. ' + e.message);
   } finally {
     busy = false;
-    if ($('build')) $('build').disabled = false;
+    if ($('build')) {
+      $('build').disabled = false;
+      $('cancel').hidden = true;
+    }
   }
 }
 
@@ -258,6 +318,12 @@ function star(i, el) {
   el.textContent = c.star ? '★ Đã lưu' : '☆ Lưu';
   if ($('starCount')) $('starCount').textContent = deck.cards.filter((c) => c.star).length;
 }
+// Lượt đang làm nhớ thẻ theo vị trí, nên thêm hoặc xóa thẻ sẽ kết thúc lượt đó
+function endsSession(action) {
+  return deck.session
+    ? '<p class="warn">' + action + ' sẽ kết thúc lượt đang làm. Kết quả các thẻ vẫn được giữ.</p>'
+    : '';
+}
 function edit(i) {
   let c = deck.cards[i];
   dialog(
@@ -267,9 +333,7 @@ function edit(i) {
       '</textarea></label><label class="field">Đáp án<textarea id="answer" required maxlength="300">' +
       esc(c?.a) +
       '</textarea></label>' +
-      (deck.session
-        ? '<p class="warn">Thay đổi thẻ sẽ kết thúc lượt đang làm. Kết quả các thẻ khác vẫn được giữ.</p>'
-        : '') +
+      (c ? '' : endsSession('Thêm thẻ')) +
       '<div class="spread block">' +
       (c && deck.cards.length > 1
         ? '<button type="button" class="red" data-act="delCard" data-arg="' + i + '">Xóa thẻ</button>'
@@ -278,25 +342,24 @@ function edit(i) {
   );
   $('editor').onsubmit = (e) => {
     e.preventDefault();
-    let q = clean($('question').value),
-      a = clean($('answer').value);
+    let q = tidy($('question').value),
+      a = tidy($('answer').value);
     if (!key(q) || !key(a) || deck.cards.some((v, j) => i !== j && key(v.q) === key(q))) {
       $('question').setCustomValidity('Kiểm tra nội dung hoặc câu bị trùng.');
       $('question').reportValidity();
       $('editor').oninput = () => $('question').setCustomValidity('');
       return;
     }
-    let next = {
-      q,
-      a,
-      src: c?.src || 'Thẻ tự soạn',
-      text: c?.text || q + ' ' + a,
-      kind: 'pair',
-      star: c?.star,
-    };
-    if (c) deck.cards[i] = next;
-    else deck.cards.unshift(next);
-    resetEdit();
+    if (!c) {
+      deck.cards.unshift({ q, a, src: 'Thẻ tự soạn', text: q + ' ' + a, kind: 'pair' });
+      return resetEdit();
+    }
+    Object.assign(c, { q, a, kind: 'pair' });
+    const s = deck.session;
+    if (s && s.order[s.pos] === i && !s.answers[i]) delete s.choice;
+    save();
+    modal.close();
+    view();
   };
 }
 function delCard(i) {
@@ -304,7 +367,9 @@ function delCard(i) {
     'Xóa thẻ này?',
     '<p class="block">' +
       esc(deck.cards[i].q) +
-      '</p><button class="red block" data-act="dropCard" data-arg="' +
+      '</p>' +
+      endsSession('Xóa thẻ') +
+      '<button class="red block" data-act="dropCard" data-arg="' +
       i +
       '">Xác nhận xóa</button>',
   );
@@ -329,7 +394,7 @@ function removeSet() {
   };
 }
 function downloadSet() {
-  let safe = (s) => s.replace(/[\t\r\n]/g, ' ').replace(/^[=+\-@]/, "'$&");
+  let safe = (s) => s.replace(/[\t\r\n]/g, ' ').replace(/^(?='*[=+\-@])/, "'");
   let str = deck.cards.map((c) => safe(c.q) + '\t' + safe(c.a)).join('\n');
   let link = document.createElement('a');
   link.href = URL.createObjectURL(
@@ -492,6 +557,7 @@ function flip() {
   flipped = !flipped;
   render();
   $('flip').classList.add('flip');
+  $('flip').focus({ preventScroll: true });
 }
 function answer(j) {
   let s = deck.session,
@@ -567,6 +633,7 @@ const actions = {
   },
   demo,
   generate,
+  cancel: () => abort.abort(),
   openSet,
   view,
   downloadSet,
@@ -601,6 +668,7 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (modal.open || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
   if ($('flip') && e.key === ' ') {
+    if (e.target.closest('button:not(#flip), a, summary')) return;
     e.preventDefault();
     flip();
   } else if (document.querySelector('.ans')) {

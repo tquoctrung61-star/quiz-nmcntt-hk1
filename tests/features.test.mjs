@@ -114,7 +114,9 @@ test('đọc TXT, DOCX, PPTX, PDF và ZIP', async () => {
   const [deck] = await decks(page);
   assert.deepEqual(answers(deck), ['CPU', 'DNS', 'RAM', 'SQL']);
   assert.deepEqual(deck.notes, []);
-  assert.ok(deck.cards.some((c) => c.src.includes('Slide 1')) && deck.cards.some((c) => c.src.includes('Trang 1')));
+  assert.ok(
+    deck.cards.some((c) => c.src.includes('Slide 1')) && deck.cards.some((c) => c.src.includes('Trang 1')),
+  );
 });
 
 test('nội dung tài liệu không chạy được thành mã', async () => {
