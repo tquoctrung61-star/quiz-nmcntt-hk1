@@ -54,16 +54,16 @@ test('hai tab cùng một bộ không ghi đè tiến độ', async () => {
   await a.click('#begin');
   for (let i = 0; i < 4; i++) {
     await a.click('#flip');
-    await a.click('text=Đã nhớ');
+    await a.click('.g3');
   }
   await b.waitForSelector('text=4 đã nhớ');
-  await b.locator('text=☆ Lưu').first().click();
+  await b.locator('text=☆ Đánh dấu').first().click();
   const [deck] = await decks(b);
   assert.equal(deck.cards.filter((c) => c.know).length, 4);
   assert.equal(deck.cards.filter((c) => c.star).length, 1);
-  await a.click('text=Về bộ học');
+  await a.click('text=Về bộ thẻ');
   await a.click('text=Xóa bộ');
-  await a.click('text=Xác nhận xóa bộ');
+  await a.click('#delete');
   await b.waitForSelector('.empty');
 });
 
@@ -75,9 +75,9 @@ test('phím cách bấm đúng nút đang chọn', async () => {
   await page.keyboard.press('Space');
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
-  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Đã nhớ');
+  assert.equal(await page.evaluate(() => document.activeElement.className), 'g2');
   await page.keyboard.press('Space');
-  await page.waitForSelector('text=Flashcard · 2 / 4');
+  await page.waitForSelector('text=2 / 4');
   assert.equal((await decks(page))[0].cards.filter((c) => c.know).length, 1);
 });
 
@@ -133,16 +133,16 @@ test('sửa thẻ giữ "Đã nhớ" và lượt đang làm', async () => {
   await page.click('#flash');
   await page.click('#begin');
   await page.click('#flip');
-  await page.click('text=Đã nhớ');
-  await page.click('text=Về bộ học');
-  await page.locator('.rec', { hasText: 'Đã nhớ' }).locator('text=Sửa').click();
+  await page.click('.g3');
+  await page.click('text=Về bộ thẻ');
+  await page.locator('.rec', { hasText: 'Đã nhớ' }).locator('[data-act=edit]').click();
   await page.fill('#answer', '-5 độ');
   await page.click('text=Lưu thẻ');
   const [deck] = await decks(page);
   assert.equal(deck.cards.find((c) => c.know)?.a, '-5 độ');
   assert.equal(deck.session.pos, 1);
-  await page.click('text=Tiếp tục flashcard · 2/4');
-  await page.click('text=Về bộ học');
+  await page.click('text=Tiếp tục lật thẻ (2/4)');
+  await page.click('text=Về bộ thẻ');
   await page.click('#quiz');
   await page.click('#begin');
   await pick(page);

@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync } from 'node:fs';
-import { html, version } from './stamp.mjs';
+import { readFileSync } from 'node:fs';
+import { stamped } from './stamp.mjs';
 
-test('study.html trỏ đúng phiên bản của mọi file trong study/', () => {
-  const page = html();
-  for (const name of readdirSync(new URL('../study/', import.meta.url)))
-    assert.ok(page.includes(`./study/${name}?v=${version()}"`), `${name}: chạy "npm run stamp"`);
+test('study.html và sw.js mang đúng phiên bản của các file hiện tại', () => {
+  for (const [name, text] of Object.entries(stamped()))
+    assert.ok(
+      readFileSync(new URL('../' + name, import.meta.url), 'utf8') === text,
+      `${name}: chạy "npm run stamp"`,
+    );
 });

@@ -30,7 +30,11 @@ export async function launch() {
 }
 
 export async function open(env, options = {}) {
-  const context = await env.browser.newContext({ viewport: { width: 390, height: 844 }, ...options });
+  const context = await env.browser.newContext({
+    viewport: { width: 390, height: 844 },
+    serviceWorkers: 'block',
+    ...options,
+  });
   const page = await context.newPage();
   page.errors = [];
   page.outside = [];

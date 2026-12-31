@@ -1,6 +1,9 @@
 import { esc, key, mix, tidy, uid, wait } from './text.js';
 import { extract, importTsv } from './extract.js';
 import { addText, readDoc } from './read.js';
+import { GRADES, dueCount, interval, isDue, schedule, upgrade } from './schedule.js';
+import { summarize } from './stats.js';
+import { pack, unpack } from './backup.js';
 import { run } from './store.js';
 
 const $ = (s) => document.getElementById(s),
@@ -21,15 +24,15 @@ function toast(t) {
   clearTimeout(timer);
   timer = setTimeout(() => ($('tip').className = ''), 3800);
 }
-async function db(op, value) {
+async function db(op, value, kind = 'sets') {
   if (op !== 'getAll') writes++;
   try {
-    const result = await run(op, value);
-    if (op !== 'getAll') otherTabs.postMessage(0);
+    const result = await run(op, value, kind);
+    if (op !== 'getAll' && kind === 'sets') otherTabs.postMessage(0);
     return result;
   } catch {
     store.ok = false;
-    toast('Không thể lưu trên trình duyệt. Hãy xuất bộ thẻ để giữ lại.');
+    toast('Không thể lưu trên trình duyệt. Hãy sao lưu bộ thẻ ra file để giữ lại.');
     return [];
   }
 }
@@ -46,11 +49,17 @@ async function refresh() {
   all.sort((x, y) => y.time - x.time);
   if (busy || !store.ok || stamp(all) === stamp(cache)) return;
   cache = all;
-  if (!deck) return $('library') && ($('library').innerHTML = library());
+  if (!deck) {
+    if (!$('library')) return;
+    $('library').innerHTML = library();
+    $('today').innerHTML = today();
+    $('restore').onchange = restore;
+    return;
+  }
   const latest = all.find((d) => d.id === deck.id);
   if (!latest) {
     home(true);
-    return toast('Bộ học này đã bị xóa ở tab khác.');
+    return toast('Bộ thẻ này đã bị xóa ở tab khác.');
   }
   if (latest.time === deck.time) return;
   const moved = latest.cards.length !== deck.cards.length;
@@ -58,7 +67,7 @@ async function refresh() {
   modal.close();
   if (deck.session && app.querySelector('.progress')) render();
   else if ($('records') || app.querySelector('.progress') || moved) view(); // còn lại là trang kết quả, giữ nguyên
-  toast('Bộ học vừa được cập nhật ở tab khác.');
+  toast('Bộ thẻ vừa được cập nhật ở tab khác.');
 }
 otherTabs.onmessage = refresh;
 document.addEventListener('visibilitychange', () => document.hidden || refresh());
@@ -70,21 +79,70 @@ function save() {
   cache = [deck, ...cache.filter((x) => x.id !== deck.id)];
   db('put', deck);
 }
+// Mỗi lần trả lời ghi thêm một dòng, không sửa dòng cũ. Thống kê tính lại từ đây.
+function record(answers) {
+  const modes = ['flash', 'quiz', 'exam'];
+  db(
+    'put',
+    answers.map(([card, ok]) => ({
+      id: uid(),
+      t: Date.now(),
+      deck: deck.id,
+      card: card.id,
+      mode: modes[deck.session.mode],
+      ok,
+    })),
+    'logs',
+  );
+}
+// Nút Quay lại của trình duyệt đi về màn hình trước thay vì thoát trang
+function screen(name, html, top = true) {
+  if (history.state !== name) history.pushState(name, '');
+  app.innerHTML = html;
+  if (top) window.scrollTo(0, 0);
+}
 const sample =
   'RAM là bộ nhớ làm việc tạm thời, mất dữ liệu khi tắt máy.\nCPU là bộ phận thực hiện lệnh và xử lý phép tính.\nDNS là hệ thống phân giải tên miền thành địa chỉ IP.\nRouter là thiết bị chuyển tiếp gói tin giữa các mạng.\nSQL là ngôn ngữ truy vấn dữ liệu có cấu trúc.\nKhóa chính: Một cột hoặc nhóm cột xác định duy nhất mỗi bản ghi.\nHọc có giám sát là phương pháp học từ các mẫu có nhãn.\nHọc không giám sát là phương pháp tìm cấu trúc trong dữ liệu chưa gán nhãn.';
+const icon = {
+  file: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z"/><path d="M29 5v9h9M24 37V22m-6 6 6-6 6 6"/></svg>',
+};
 function home(scroll = false) {
   if (busy) return;
   deck = null;
   modal.close();
   selections = [];
-  app.innerHTML = `<section class="hero"><div><div class="label">Góc tự học</div><h1>Biến tài liệu thành bài ôn</h1><p>Tải bài giảng hoặc dán ghi chú để tạo thẻ ghi nhớ và câu hỏi trắc nghiệm. Mở lại từng đoạn gốc khi cần kiểm tra đáp án.</p></div><svg viewBox="0 0 250 146" aria-hidden="true"><g transform="rotate(-13 110 78)"><rect x="29" y="14" width="151" height="109" rx="14" fill="#59978c"/><rect x="47" y="21" width="152" height="109" rx="14" fill="#cef79f" stroke="#113c44" stroke-width="3"/></g><g transform="rotate(9 135 72)"><rect x="68" y="18" width="151" height="109" rx="14" fill="#fcfffa" stroke="#113c44" stroke-width="3"/><path d="M86 43h46M86 65h82M86 81h70M86 97h47" stroke="#9fc7b9" stroke-width="7" stroke-linecap="round"/><path d="M86 43h42" stroke="#13685c" stroke-width="7" stroke-linecap="round"/><circle cx="200" cy="100" r="26" fill="#09685c"/><path d="M188 100l9 8 15-19" fill="none" stroke="#cbf596" stroke-width="5" stroke-linecap="round"/></g><path d="M28 4v20M18 14h20M229 19v14M222 26h14" stroke="#caf490" stroke-width="3"/></svg></section>
-<div class="split"><section class="panel"><div class="tabs"><button id="ft" class="on" data-act="tab" data-arg="0">Tải tài liệu</button><button id="pt" data-act="tab" data-arg="1">Dán văn bản</button></div><div id="fileBox"><input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv" ><button id="drop" class="drop" data-act="browse"><svg width="42" height="42" viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="22" fill="#d5f0df"/><path d="M22 27V11m-7 7 7-7 7 7M11 26v6h22v-6" fill="none" stroke="#09685c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Chọn file hoặc kéo thả vào đây</strong><small>PDF · DOCX · PPTX · TXT · MD · TSV · ZIP</small></button><div id="chosen" class="filelist"></div><small>Tối đa 250 MB tổng cộng. PDF cần có lớp văn bản.</small></div><div id="textBox" hidden><textarea id="paste" maxlength="2000000" placeholder="Dán ghi chú hoặc các cặp thuật ngữ và định nghĩa, mỗi cặp một dòng…"></textarea><small>Gợi ý &nbsp; DNS là hệ thống phân giải tên miền thành địa chỉ IP.</small></div><div class="block"><button class="flat" data-act="demo">Thử với ghi chú mẫu về CNTT</button></div></section>
-<section class="panel"><h2>Tạo bộ học</h2><label class="field">Tên bộ học<input type="text" maxlength="90" id="title" placeholder="Tự đặt theo tên tài liệu"></label><label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label><button class="primary wide block" id="build" data-act="generate">Phân tích và tạo bộ học</button><p class="muted small block">Web nhận diện thuật ngữ và ẩn từ khóa trong câu. Số thẻ tùy nội dung, file TSV được nhập đủ mọi thẻ. Bạn có thể sửa từng thẻ trước khi luyện.</p><div class="warn" id="status" role="status"></div><button class="wide" id="cancel" data-act="cancel" hidden>Hủy</button></section></div>
-<div id="library">${library()}</div>`;
+  screen(
+    null,
+    `<div class="home">
+<section class="maker" aria-labelledby="hello">
+  <h1 id="hello">Thả tài liệu vào, lật thẻ để nhớ</h1>
+  <div class="tabs"><button id="ft" class="on" data-act="tab" data-arg="0">Tải tài liệu</button><button id="pt" data-act="tab" data-arg="1">Dán văn bản</button></div>
+  <div id="fileBox">
+    <input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv">
+    <button id="drop" class="drop" data-act="browse">${icon.file}<strong>Chọn file hoặc kéo thả vào đây</strong><small>PDF, DOCX, PPTX, TXT, MD, TSV hoặc ZIP, tối đa 250 MB</small></button>
+    <div id="chosen" class="filelist"></div>
+  </div>
+  <div id="textBox" hidden>
+    <textarea id="paste" aria-label="Nội dung cần ôn" maxlength="2000000" placeholder="Dán ghi chú, hoặc mỗi dòng một cặp thuật ngữ và định nghĩa. Ví dụ: DNS là hệ thống phân giải tên miền thành địa chỉ IP."></textarea>
+  </div>
+  <div class="fields">
+    <label class="field">Tên bộ thẻ<input type="text" maxlength="90" id="title" placeholder="Để trống thì lấy tên tài liệu"></label>
+    <label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label>
+  </div>
+  <button class="primary wide" id="build" data-act="generate">Tạo bộ thẻ</button>
+  <div class="warn" id="status" role="status"></div>
+  <button class="wide" id="cancel" data-act="cancel" hidden>Hủy</button>
+  <button class="link" data-act="demo">Thử với ghi chú mẫu</button>
+</section>
+<div id="today">${today()}</div>
+</div>
+<div id="library">${library()}</div>`,
+  );
   $('files').onchange = (e) => {
     chooseFiles(e.target.files);
     e.target.value = '';
   };
+  $('restore').onchange = restore;
   let drop = $('drop');
   drop.ondragover = (e) => {
     e.preventDefault();
@@ -97,18 +155,45 @@ function home(scroll = false) {
     chooseFiles(e.dataTransfer.files);
   };
   if (scroll) $('library').scrollIntoView();
-  else window.scrollTo(0, 0);
+}
+// Thẻ hai mặt. Mặt đang úp được ẩn với trình đọc màn hình.
+function twoSided(id, act, front, back) {
+  return `<button id="${id}" class="flash" data-act="${act}"><span class="face front">${front}<small>Bấm để lật</small></span><span class="face back" aria-hidden="true">${back}<small>Bấm để lật lại</small></span></button>`;
+}
+function turn(el) {
+  const back = el.classList.toggle('turned');
+  el.children[0].setAttribute('aria-hidden', back);
+  el.children[1].setAttribute('aria-hidden', !back);
+  return back;
+}
+function today() {
+  const due = cache.reduce((n, d) => n + dueCount(d), 0);
+  if (due)
+    return `<section class="sheet today"><p>Hôm nay cần ôn</p><b class="big">${due}</b><p>thẻ, trong ${cache.filter((d) => dueCount(d)).length} bộ</p><button class="primary" data-act="review">Ôn ngay</button></section>`;
+  if (cache.some((d) => d.cards.some((c) => c.sched)))
+    return '<section class="sheet today"><p>Hôm nay cần ôn</p><b class="big">0</b><p>Đã ôn hết thẻ đến hạn. Học thêm thẻ mới ở các bộ bên dưới.</p></section>';
+  return twoSided(
+    'peek',
+    'peek',
+    '<strong>Vì sao lật thẻ lại nhớ lâu?</strong>',
+    '<strong>Vì phải tự nhớ ra trước khi xem đáp án. Thẻ nào khó sẽ quay lại sớm, thẻ dễ thì giãn ra.</strong>',
+  );
 }
 function library() {
-  return `<div class="spread sp"><h2>Bộ đã lưu <span class="tag">${cache.length}</span></h2><span class="small muted">${store.ok ? 'Trên trình duyệt này' : 'Tạm thời trong phiên này'}</span></div>
-${cache.length ? '<div class="decks">' + cache.map((d, i) => '<button class="deck" data-act="openSet" data-arg="' + i + '"><div class="spread"><span class="tag">' + d.cards.length + ' thẻ</span><small>' + new Date(d.time).toLocaleDateString('vi-VN') + '</small></div><h3>' + esc(d.title) + '</h3><div>' + progress(d) + '<small>' + d.cards.filter((c) => c.know).length + ' đã nhớ · ' + d.cards.filter((c) => c.wrong).length + ' câu sai</small></div></button>').join('') + '</div>' : '<div class="empty muted">Bộ học đầu tiên sẽ xuất hiện ở đây. Khi đổi thiết bị, bạn có thể xuất thẻ và nhập lại bằng file TSV.</div>'}`;
+  return `<div class="bar"><h2>Bộ thẻ của bạn</h2><div class="row">${cache.length ? '<button data-act="backup">Sao lưu</button>' : ''}<button data-act="pickBackup">Khôi phục</button><input type="file" id="restore" accept=".json" hidden></div></div>
+${store.ok ? '' : '<p class="warn">Trình duyệt đang chặn lưu dữ liệu. Bộ thẻ sẽ mất khi đóng trang, hãy sao lưu ra file.</p>'}
+${cache.length ? '<div class="decks">' + cache.map(notebook).join('') + '</div>' : '<p class="empty">Chưa có bộ thẻ nào. Bộ đầu tiên sẽ nằm ở đây sau khi bạn tạo.</p>'}`;
+}
+// Bìa vở với nhãn vở: màu bìa cố định theo từng bộ để dễ nhận ra
+function notebook(d, i) {
+  const cover = [...d.id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 4,
+    due = dueCount(d),
+    known = d.cards.filter((c) => c.know).length,
+    wrong = d.cards.filter((c) => c.wrong).length;
+  return `<button class="deck c${cover}" data-act="openSet" data-arg="${i}"><span class="nhan"><strong>${esc(d.title)}</strong><span>${d.cards.length} thẻ</span><span>${known} đã nhớ${wrong ? ', ' + wrong + ' câu sai' : ''}</span>${due ? '<span class="due">' + due + ' thẻ đến hạn</span>' : ''}</span>${progress(d)}</button>`;
 }
 function progress(d) {
-  return (
-    '<div class="rail"><i style="width:' +
-    (100 * d.cards.filter((c) => c.know).length) / d.cards.length +
-    '%"></i></div>'
-  );
+  return `<span class="rail"><i style="width:${(100 * d.cards.filter((c) => c.know).length) / d.cards.length}%"></i></span>`;
 }
 function tab(n) {
   if (busy) return;
@@ -136,7 +221,7 @@ function demo() {
   if (busy) return;
   tab(1);
   $('paste').value = sample;
-  $('title').value = 'Nhập môn CNTT · Bộ mẫu';
+  $('title').value = 'Nhập môn CNTT (bộ mẫu)';
   generate();
 }
 
@@ -211,11 +296,13 @@ async function generate() {
       notes: notes.slice(0, 8),
       time: Date.now(),
     };
+    upgrade(deck);
     save();
+    navigator.storage?.persist?.(); // xin trình duyệt đừng tự xóa bộ thẻ
     selections = [];
     view();
   } catch (e) {
-    status(signal.aborted ? 'Đã hủy.' : 'Chưa thể tạo bộ học. ' + e.message);
+    status(signal.aborted ? 'Đã hủy.' : 'Chưa thể tạo bộ thẻ. ' + e.message);
   } finally {
     busy = false;
     if ($('build')) {
@@ -229,93 +316,70 @@ function openSet(i) {
   deck = cache[i];
   view();
 }
-function source(c) {
-  return (
-    '<details><summary>' + esc(c.src) + '</summary><div class="source">' + esc(c.text) + '</div></details>'
-  );
+// Ôn thẻ đến hạn của bộ có nhiều thẻ đến hạn nhất
+function review() {
+  deck = cache.reduce((a, b) => (dueCount(b) > dueCount(a) ? b : a));
+  const due = deck.cards.map((c, i) => (isDue(c) ? i : -1)).filter((i) => i >= 0);
+  if (due.length) launch(0, mix(due));
 }
+function source(c) {
+  return `<details><summary>${esc(c.src)}</summary><div class="source">${esc(c.text)}</div></details>`;
+}
+const MODES = ['lật thẻ', 'trắc nghiệm', 'thi thử'];
 function view() {
   part = 0;
-  window.scrollTo(0, 0);
-  let list = deck.cards,
-    known = list.filter((c) => c.know).length,
-    wrong = list.filter((c) => c.wrong).length;
-  app.innerHTML =
-    '<div class="center"><div class="spread"><button class="flat" data-act="home">Trang chính</button><div class="row"><button data-act="downloadSet">Xuất TSV</button><button class="red" data-act="removeSet">Xóa bộ</button></div></div><div class="cover block"><div class="label">Bộ học · ' +
-    list.length +
-    ' thẻ</div><h1 class="block">' +
-    esc(deck.title) +
-    '</h1><p>' +
-    known +
-    ' đã nhớ · ' +
-    wrong +
-    ' câu sai · <span id="starCount">' +
-    list.filter((c) => c.star).length +
-    '</span> đã đánh dấu</p><div class="row"><button class="lime" id="flash" data-act="start" data-arg="0">Học flashcard</button><button id="quiz" data-act="start" data-arg="1">Làm trắc nghiệm</button></div></div>' +
-    (deck.session
-      ? '<button class="wide block" data-act="resume">Tiếp tục ' +
-        (deck.session.mode ? 'trắc nghiệm' : 'flashcard') +
-        ' · ' +
-        (deck.session.pos + 1) +
-        '/' +
-        deck.session.order.length +
-        '</button>'
-      : '') +
-    (deck.notes.length ? '<div class="warn">' + deck.notes.map(esc).join('<br>') + '</div>' : '') +
-    '<div class="stats small">Hãy đối chiếu các thẻ tự tạo với đoạn gốc bên dưới. Phương án nhiễu được lấy từ cùng bộ học. Khi không có phương án nhiễu, hãy tự nhập đáp án.</div>' +
-    '<div class="spread sp"><h2>Xem và chỉnh thẻ</h2><button data-act="edit" data-arg="-1">+ Thêm thẻ</button></div><input type="text" id="search" placeholder="Tìm câu hỏi hoặc đáp án" ><div id="records"></div></div>';
+  const list = deck.cards,
+    count = (f) => list.filter(f).length,
+    due = dueCount(deck),
+    s = deck.session;
+  screen(
+    'set',
+    `<div class="center"><div class="bar"><button class="link" data-act="home">Trang chính</button><div class="row"><button data-act="downloadSet">Xuất TSV</button><button class="red" data-act="removeSet">Xóa bộ</button></div></div>
+<section class="sheet head"><h1>${esc(deck.title)}</h1><p>${list.length} thẻ, ${count((c) => c.know)} đã nhớ, ${count((c) => c.wrong)} câu sai, <span id="starCount">${count((c) => c.star)}</span> đã đánh dấu</p>
+<div class="row"><button class="primary" id="flash" data-act="start" data-arg="0">Lật thẻ${due ? ' (' + due + ' đến hạn)' : ''}</button><button id="quiz" data-act="start" data-arg="1">Trắc nghiệm</button><button id="exam" data-act="start" data-arg="2">Thi thử</button></div></section>
+${s ? `<button class="wide resume" data-act="resume">Tiếp tục ${MODES[s.mode]} (${s.pos + 1}/${s.order.length})</button>` : ''}
+${deck.notes.length ? '<div class="warn">' + deck.notes.map(esc).join('<br>') + '</div>' : ''}
+<div class="bar"><h2>Các thẻ</h2><button data-act="edit" data-arg="-1">Thêm thẻ</button></div>
+<p class="muted">Thẻ được tạo tự động nên có thể sai. Mở nguồn dưới mỗi thẻ để đối chiếu.</p>
+<input type="search" id="search" aria-label="Tìm thẻ" placeholder="Tìm câu hỏi hoặc đáp án"><div id="records"></div></div>`,
+  );
   $('search').oninput = () => {
     part = 0;
     renderList();
   };
   renderList();
 }
+function starButton(i) {
+  const on = !!deck.cards[i].star;
+  return `<button class="star" data-act="star" data-arg="${i}" aria-pressed="${on}">${on ? '★ Đã đánh dấu' : '☆ Đánh dấu'}</button>`;
+}
 function renderList() {
-  let filter = key($('search').value),
+  const filter = key($('search').value),
     list = deck.cards.map((c, i) => [c, i]).filter(([c]) => key(c.q + ' ' + c.a).includes(filter));
   $('records').innerHTML =
     list
       .slice(0, part + 15)
       .map(
         ([c, i]) =>
-          '<div class="rec"><div class="spread"><span class="tag">Thẻ ' +
-          (i + 1) +
-          (c.know ? ' · Đã nhớ' : '') +
-          (c.wrong ? ' · Sai' : '') +
-          '</span><div class="row"><button class="flat" data-act="star" data-arg="' +
-          i +
-          '">' +
-          (c.star ? '★ Đã lưu' : '☆ Lưu') +
-          '</button><button data-act="edit" data-arg="' +
-          i +
-          '">Sửa</button></div></div><p><b>' +
-          esc(c.q) +
-          '</b></p><p class="flat" style="padding:0">' +
-          esc(c.a) +
-          '</p>' +
-          source(c) +
-          '</div>',
+          `<article class="rec"><p class="q">${esc(c.q)}</p><p class="a">${esc(c.a)}</p>${source(c)}<div class="bar"><span class="state">${[c.know && 'Đã nhớ', c.wrong && 'Làm sai', isDue(c) && 'Đến hạn'].filter(Boolean).join(', ')}</span><div class="row">${starButton(i)}<button data-act="edit" data-arg="${i}">Sửa</button></div></div></article>`,
       )
       .join('') +
     (list.length > part + 15
-      ? '<button class="block wide" data-act="more">Xem thêm</button>'
+      ? '<button class="wide" data-act="more">Xem thêm</button>'
       : list.length
         ? ''
-        : '<p class="block">Không tìm thấy thẻ.</p>');
+        : '<p class="empty">Không có thẻ nào khớp. Thử từ khóa ngắn hơn.</p>');
 }
 function dialog(title, body) {
-  modal.innerHTML =
-    '<div class="spread"><h2>' +
-    title +
-    '</h2><button class="flat" data-act="closeModal" aria-label="Đóng">✕</button></div>' +
-    body;
+  modal.innerHTML = `<div class="bar"><h2 id="dialogTitle">${title}</h2><button class="link" data-act="closeModal">Đóng</button></div>${body}`;
   if (!modal.open) modal.showModal();
 }
 function star(i, el) {
-  let c = deck.cards[i];
+  const c = deck.cards[i];
   c.star = !c.star;
   save();
-  el.textContent = c.star ? '★ Đã lưu' : '☆ Lưu';
+  el.outerHTML = starButton(i);
+  document.querySelector(`.star[data-arg="${i}"]`)?.focus();
   if ($('starCount')) $('starCount').textContent = deck.cards.filter((c) => c.star).length;
 }
 // Lượt đang làm nhớ thẻ theo vị trí, nên thêm hoặc xóa thẻ sẽ kết thúc lượt đó
@@ -333,8 +397,8 @@ function edit(i) {
       '</textarea></label><label class="field">Đáp án<textarea id="answer" required maxlength="300">' +
       esc(c?.a) +
       '</textarea></label>' +
-      (c ? '' : endsSession('Thêm thẻ')) +
-      '<div class="spread block">' +
+      (c && deck.session?.mode !== 2 ? '' : endsSession(c ? 'Sửa thẻ' : 'Thêm thẻ')) +
+      '<div class="bar">' +
       (c && deck.cards.length > 1
         ? '<button type="button" class="red" data-act="delCard" data-arg="' + i + '">Xóa thẻ</button>'
         : '') +
@@ -351,12 +415,13 @@ function edit(i) {
       return;
     }
     if (!c) {
-      deck.cards.unshift({ q, a, src: 'Thẻ tự soạn', text: q + ' ' + a, kind: 'pair' });
+      deck.cards.unshift({ id: uid(), q, a, src: 'Thẻ tự soạn', text: q + ' ' + a, kind: 'pair' });
       return resetEdit();
     }
     Object.assign(c, { q, a, kind: 'pair' });
     const s = deck.session;
-    if (s && s.order[s.pos] === i && !s.answers[i]) delete s.choice;
+    if (s?.mode === 2) delete deck.session;
+    else if (s && s.order[s.pos] === i && !s.answers[i]) delete s.choice;
     save();
     modal.close();
     view();
@@ -365,13 +430,7 @@ function edit(i) {
 function delCard(i) {
   dialog(
     'Xóa thẻ này?',
-    '<p class="block">' +
-      esc(deck.cards[i].q) +
-      '</p>' +
-      endsSession('Xóa thẻ') +
-      '<button class="red block" data-act="dropCard" data-arg="' +
-      i +
-      '">Xác nhận xóa</button>',
+    `<p>${esc(deck.cards[i].q)}</p>${endsSession('Xóa thẻ')}<button class="danger wide" data-act="dropCard" data-arg="${i}">Xác nhận xóa</button>`,
   );
 }
 function resetEdit() {
@@ -382,10 +441,8 @@ function resetEdit() {
 }
 function removeSet() {
   dialog(
-    'Xóa bộ học?',
-    '<p class="block">Xóa ' +
-      esc(deck.title) +
-      ' và tiến độ của bộ này khỏi trình duyệt. Không thể hoàn tác.</p><button class="red wide block" id="delete">Xác nhận xóa bộ</button>',
+    'Xóa bộ thẻ?',
+    `<p>Bộ “${esc(deck.title)}” và tiến độ của nó sẽ bị xóa khỏi trình duyệt này. Không thể hoàn tác.</p><button class="danger wide" id="delete">Xác nhận xóa bộ</button>`,
   );
   $('delete').onclick = async () => {
     await db('delete', deck.id);
@@ -393,49 +450,97 @@ function removeSet() {
     home(true);
   };
 }
-function downloadSet() {
-  let safe = (s) => s.replace(/[\t\r\n]/g, ' ').replace(/^(?='*[=+\-@])/, "'");
-  let str = deck.cards.map((c) => safe(c.q) + '\t' + safe(c.a)).join('\n');
-  let link = document.createElement('a');
-  link.href = URL.createObjectURL(
-    new Blob(['\uFEFF' + str], { type: 'text/tab-separated-values;charset=utf-8' }),
-  );
-  link.download = deck.title.replace(/[^\p{L}0-9 -]/gu, '_') + '.tsv';
+function download(name, body, type) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([body], { type }));
+  link.download = name;
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 5000);
 }
+function downloadSet() {
+  const safe = (s) => s.replace(/[\t\r\n]/g, ' ').replace(/^(?='*[=+\-@])/, "'"),
+    rows = deck.cards.map((c) => safe(c.q) + '\t' + safe(c.a)).join('\n');
+  download(
+    deck.title.replace(/[^\p{L}0-9 -]/gu, '_') + '.tsv',
+    '\uFEFF' + rows,
+    'text/tab-separated-values;charset=utf-8',
+  );
+}
+async function backup() {
+  const logs = await db('getAll', undefined, 'logs');
+  download(`lat-the-${new Date().toISOString().slice(0, 10)}.json`, pack(cache, logs), 'application/json');
+}
+async function restore(e) {
+  const [file] = e.target.files;
+  e.target.value = '';
+  if (!file) return;
+  let data;
+  try {
+    data = unpack(await file.text());
+  } catch (error) {
+    return toast(error.message);
+  }
+  // bộ nào trên máy mới hơn thì giữ bản trên máy
+  const newer = data.sets.filter((d) => !(cache.find((x) => x.id === d.id)?.time >= d.time));
+  if (newer.length) await db('put', newer);
+  if (data.logs.length) await db('put', data.logs, 'logs');
+  cache = [...newer, ...cache.filter((x) => !newer.some((d) => d.id === x.id))].sort(
+    (x, y) => y.time - x.time,
+  );
+  home(true);
+  toast(
+    `Đã khôi phục ${newer.length} bộ thẻ. ${data.sets.length - newer.length} bộ trên máy mới hơn nên giữ nguyên.`,
+  );
+}
 function start(mode) {
-  let choices = [
+  const choices = [
+    ['due', 'Đến hạn hôm nay', (c) => !mode && isDue(c)],
     ['all', 'Toàn bộ thẻ', () => true],
     ['hard', 'Chưa nhớ', (c) => !c.know],
-    ['wrong', 'Trắc nghiệm sai', (c) => c.wrong],
+    ['wrong', 'Làm sai', (c) => c.wrong],
     ['stars', 'Đã đánh dấu', (c) => c.star],
-  ].map(([id, name, fn]) => ({
-    id,
-    name,
-    items: deck.cards.map((c, i) => (fn(c) ? i : -1)).filter((i) => i >= 0),
-  }));
+  ]
+    .map(([id, name, fn]) => ({
+      id,
+      name,
+      items: deck.cards.map((c, i) => (fn(c) ? i : -1)).filter((i) => i >= 0),
+    }))
+    .filter((o) => o.items.length);
+  const most = deck.cards.length;
+  if (mode === 2 && most < 4) return toast('Thi thử cần bộ có ít nhất 4 thẻ.');
   dialog(
-    mode ? 'Làm trắc nghiệm' : 'Học flashcard',
-    '<label class="field">Phạm vi<select id="scope">' +
-      choices
-        .filter((o) => o.items.length)
-        .map((o) => '<option value="' + o.id + '">' + o.name + ' (' + o.items.length + ')</option>')
-        .join('') +
-      '</select></label><div class="block"><label><input type="checkbox" id="random" checked> Trộn thứ tự thẻ</label></div>' +
-      (deck.session
-        ? '<p class="warn">Bắt đầu lượt mới sẽ thay lượt đang làm của bộ này.</p><button class="wide" data-act="continueOld">Tiếp tục lượt cũ</button>'
-        : '') +
-      '<button class="primary block wide" id="begin">Bắt đầu</button>',
+    ['Lật thẻ', 'Trắc nghiệm', 'Thi thử'][mode],
+    `<label class="field">Phạm vi<select id="scope">${choices.map((o) => `<option value="${o.id}">${o.name} (${o.items.length})</option>`).join('')}</select></label>
+${
+  mode === 2
+    ? `<div class="fields"><label class="field">Số câu<input type="number" id="count" min="1" max="${most}" value="${Math.min(20, most)}"></label><label class="field">Số phút<input type="number" id="minutes" min="1" max="180" value="${Math.min(20, most)}"></label></div><p class="muted">Được đổi đáp án tới khi nộp. Hết giờ bài tự nộp.</p>`
+    : '<label class="check"><input type="checkbox" id="random" checked> Trộn thứ tự thẻ</label>'
+}
+${deck.session ? '<p class="warn">Bắt đầu lượt mới sẽ thay lượt đang làm của bộ này.</p><button class="wide" data-act="continueOld">Tiếp tục lượt cũ</button>' : ''}<button class="primary wide" id="begin">Bắt đầu</button>`,
   );
   $('begin').onclick = () => {
-    let ids = choices.find((x) => x.id === $('scope').value).items;
+    const ids = choices.find((x) => x.id === $('scope').value).items;
+    if (mode < 2) {
+      modal.close();
+      return launch(mode, $('random').checked ? mix(ids) : ids);
+    }
+    if (!$('count').reportValidity() || !$('minutes').reportValidity()) return;
     modal.close();
-    launch(mode, $('random').checked ? mix(ids) : ids);
+    launch(2, mix(ids).slice(0, Number($('count').value) || 1), Number($('minutes').value) || 1);
   };
 }
-function launch(mode, order) {
-  deck.session = { mode, order, pos: 0, miss: [], answers: {} };
+function launch(mode, order, minutes) {
+  const s = (deck.session = { mode, order, pos: 0, miss: [], answers: {} });
+  if (mode === 2) {
+    s.choices = {};
+    for (const i of order) s.choices[i] = options(deck.cards[i]);
+    s.order = order.filter((i) => s.choices[i].a.length);
+    if (!s.order.length) {
+      delete deck.session;
+      return toast('Các đáp án trong phạm vi này trùng nhau, chưa ra đề được.');
+    }
+    s.ends = Date.now() + minutes * 60000; // lưu mốc giờ kết thúc, nên tải lại trang không được thêm giờ
+  }
   save();
   resume();
 }
@@ -455,94 +560,45 @@ function options(c) {
   }
   return { a: [], k: 0, claim: true };
 }
-let flipped = false;
 function resume() {
-  flipped = false;
   render(true);
 }
-function render(scroll = false) {
-  let s = deck.session,
+function choiceButtons({ a, k }, picked, graded) {
+  return `<div class="choices">${a
+    .map(
+      (x, j) =>
+        `<button class="ans ${graded ? (j === k ? 'yes' : picked === j ? 'no' : '') : picked === j ? 'picked' : ''}" ${graded ? 'disabled' : `aria-pressed="${picked === j}"`} data-act="answer" data-arg="${j}"><b>${'ABCD'[j]}</b><span>${esc(x)}</span></button>`,
+    )
+    .join('')}</div>`;
+}
+function render(top = false) {
+  const s = deck.session,
     i = s.order[s.pos],
     c = deck.cards[i],
     len = s.order.length,
     done = s.answers[i],
     last = s.pos === len - 1;
-  let html =
-    '<div class="center"><div class="spread"><button class="flat" data-act="view">Về bộ học</button><span class="tag">' +
-    (s.mode ? 'Trắc nghiệm' : 'Flashcard') +
-    ' · ' +
-    (s.pos + 1) +
-    ' / ' +
-    len +
-    '</span><button data-act="star" data-arg="' +
-    i +
-    '">' +
-    (c.star ? '★ Đã lưu' : '☆ Lưu') +
-    '</button></div><div class="progress rail"><i style="width:' +
-    (100 * (s.pos + (done ? 1 : 0))) / len +
-    '%"></i></div>';
-  if (s.mode) {
+  if (s.mode === 2 && Date.now() >= s.ends) return submit();
+  const filled = s.mode === 2 ? Object.keys(s.answers).length : s.pos + (done ? 1 : 0);
+  let body;
+  if (s.mode === 2)
+    body = `<section class="sheet"><h1 class="studyq">${esc(c.q)}</h1>${choiceButtons(s.choices[i], done?.pick)}</section>
+<div class="bar"><button data-act="go" data-arg="${s.pos - 1}" ${s.pos ? '' : 'disabled'}>Câu trước</button><button class="primary" data-act="handIn">Nộp bài</button><button data-act="go" data-arg="${s.pos + 1}" ${last ? 'disabled' : ''}>Câu sau</button></div>
+<nav class="map" aria-label="Các câu trong đề">${s.order.map((id, n) => `<button class="${s.answers[id] ? 'filled' : ''}" data-act="go" data-arg="${n}" ${n === s.pos ? 'aria-current="true"' : ''} aria-label="Câu ${n + 1}${s.answers[id] ? ', đã chọn' : ''}">${n + 1}</button>`).join('')}</nav>`;
+  else if (s.mode) {
     if (!s.choice) {
       s.choice = options(c);
       save();
     }
-    let opt = s.choice;
-    html +=
-      '<section class="panel"><div class="label">Câu ' +
-      (s.pos + 1) +
-      '</div><h2 class="studyq">' +
-      esc(c.q) +
-      (opt.claim && !done
-        ? '<br><input id="fill" type="text" placeholder="Nhập câu trả lời"><button id="checkFill" class="primary wide block">Kiểm tra</button>'
-        : '') +
-      '</h2><div class="choices">' +
-      opt.a
-        .map(
-          (x, j) =>
-            '<button class="ans ' +
-            (done ? (j === opt.k ? 'yes' : done.pick === j ? 'no' : '') : '') +
-            '" ' +
-            (done ? 'disabled' : '') +
-            ' data-act="answer" data-arg="' +
-            j +
-            '"><b>' +
-            'ABCD'[j] +
-            '</b><span>' +
-            esc(x) +
-            '</span></button>',
-        )
-        .join('') +
-      '</div>';
-    if (done)
-      html +=
-        '<div role="status" class="expl ' +
-        (done.ok ? 'yes' : 'no') +
-        '"><b>' +
-        (done.ok ? 'Chính xác!' : 'Đáp án đúng · ' + esc(c.a)) +
-        '</b><p>' +
-        esc(c.text) +
-        '</p><small>' +
-        esc(c.src) +
-        '</small></div><button class="primary wide block" id="next" data-act="next">' +
-        (last ? 'Xem kết quả' : 'Câu tiếp theo') +
-        '</button>';
-    html += '</section>';
-  } else {
-    html +=
-      '<button id="flip" class="flash ' +
-      (flipped ? 'back' : '') +
-      '" data-act="flip"><div class="label">' +
-      (flipped ? 'Mặt sau · Đáp án' : 'Mặt trước · Câu hỏi') +
-      '</div><strong>' +
-      esc(flipped ? c.a : c.q) +
-      '</strong><small>Chạm để lật thẻ</small></button>' +
-      (flipped
-        ? '<div class="two block"><button class="no" data-act="rate" data-arg="0">Cần ôn lại</button><button class="primary" data-act="rate" data-arg="1">Đã nhớ</button></div><div class="rec">' +
-          source(c) +
-          '</div>'
-        : '<p class="muted small block">Tự trả lời trước khi lật. Nhấn phím cách để xem mặt sau.</p>');
-  }
-  app.innerHTML = html + '</div>';
+    body = `<section class="sheet"><h1 class="studyq">${esc(c.q)}</h1>${s.choice.claim && !done ? '<label class="field">Câu trả lời<input id="fill" type="text" autocomplete="off"></label><button id="checkFill" class="primary wide">Kiểm tra</button>' : ''}${choiceButtons(s.choice, done?.pick, !!done)}
+${done ? `<div role="status" class="expl ${done.ok ? 'yes' : 'no'}"><b>${done.ok ? 'Chính xác!' : 'Đáp án đúng: ' + esc(c.a)}</b><p>${esc(c.text)}</p><small>${esc(c.src)}</small></div><button class="primary wide" id="next" data-act="next">${last ? 'Xem kết quả' : 'Câu tiếp theo'}</button>` : ''}</section>`;
+  } else
+    body = `${twoSided('flip', 'flip', `<strong>${esc(c.q)}</strong>`, `<strong>${esc(c.a)}</strong>`)}<div id="under">${hint}</div>`;
+  screen(
+    'study',
+    `<div class="center"><div class="bar"><button class="link" data-act="view">Về bộ thẻ</button><span class="tag">${s.mode === 2 ? `<span id="clock" role="timer">${clock()}</span>` : `${s.pos + 1} / ${len}`}</span>${starButton(i)}</div><div class="progress rail" role="progressbar" aria-label="Tiến độ" aria-valuemin="0" aria-valuemax="${len}" aria-valuenow="${filled}"><i style="width:${(100 * filled) / len}%"></i></div>${body}</div>`,
+    top,
+  );
   if ($('checkFill')) {
     $('checkFill').onclick = () => {
       if ($('fill').value.trim()) answer(key($('fill').value) === key(c.a) ? 0 : 1);
@@ -551,75 +607,148 @@ function render(scroll = false) {
       if (e.key === 'Enter') $('checkFill').click();
     };
   }
-  if (scroll) window.scrollTo(0, 0);
 }
+const hint = '<p class="muted hint">Tự trả lời trước khi lật. Trên máy tính, bấm phím cách để lật.</p>';
 function flip() {
-  flipped = !flipped;
-  render();
-  $('flip').classList.add('flip');
-  $('flip').focus({ preventScroll: true });
+  const c = deck.cards[deck.session.order[deck.session.pos]],
+    back = turn($('flip'));
+  $('flip').focus({ preventScroll: true }); // để phím Tab đi tiếp tới các nút đánh giá
+  $('under').innerHTML = back
+    ? `<p class="muted hint" id="ask">Bạn nhớ thẻ này tới đâu?</p><div class="grades" role="group" aria-labelledby="ask">${GRADES.map((g, n) => `<button class="g${n + 1}" data-act="rate" data-arg="${n + 1}"><b>${g}</b><small>${interval(schedule(c, n + 1).scheduled_days)}</small></button>`).join('')}</div><div class="rec">${source(c)}</div>`
+    : hint;
 }
 function answer(j) {
-  let s = deck.session,
-    i = s.order[s.pos];
+  const s = deck.session,
+    i = s.order[s.pos],
+    c = deck.cards[i];
+  if (s.mode === 2) {
+    if (j >= s.choices[i].a.length) return;
+    s.answers[i] = { pick: j };
+    save();
+    render();
+    return document.querySelectorAll('.ans')[j]?.focus({ preventScroll: true });
+  }
   if (s.answers[i] || (!s.choice.claim && j >= s.choice.a.length)) return;
-  let ok = s.choice.k === j;
-  deck.cards[i].wrong = !ok;
+  const ok = s.choice.k === j;
+  mark(c, ok);
   s.answers[i] = { ok, pick: j };
   if (!ok) s.miss.push(i);
+  record([[c, ok]]);
   save();
   render();
+  $('next').focus({ preventScroll: true });
   $('next').scrollIntoView({ block: 'nearest' });
 }
-function rate(ok) {
-  let s = deck.session,
-    i = s.order[s.pos];
-  deck.cards[i].know = ok;
-  if (!ok) s.miss.push(i);
+function mark(c, ok) {
+  c.wrong = !ok;
+  if (!ok && c.sched) c.sched.due = new Date(); // làm sai thì ôn lại ngay hôm nay
+}
+function rate(grade) {
+  const s = deck.session,
+    i = s.order[s.pos],
+    c = deck.cards[i];
+  c.sched = schedule(c, grade);
+  c.know = grade > 1;
+  if (!c.know) s.miss.push(i);
+  record([[c, c.know]]);
   next();
 }
 function next() {
-  let s = deck.session;
+  const s = deck.session;
   delete s.choice;
   if (++s.pos < s.order.length) {
     save();
-    resume();
-    return;
+    return resume();
   }
+  finish(s.order.length - s.miss.length);
+}
+const clock = () => {
+  const left = Math.max(0, Math.ceil((deck.session.ends - Date.now()) / 1000));
+  return Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+};
+setInterval(() => {
+  if (!$('clock')) return;
+  if (Date.now() >= deck.session.ends) return submit();
+  $('clock').textContent = clock();
+}, 500);
+function go(pos) {
+  const s = deck.session;
+  if (pos < 0 || pos >= s.order.length) return;
+  s.pos = pos;
+  save();
+  render();
+}
+function handIn() {
+  const s = deck.session,
+    blank = s.order.length - Object.keys(s.answers).length;
+  dialog(
+    'Nộp bài?',
+    `<p>${blank ? `Còn ${blank} câu chưa chọn, các câu này tính là sai.` : 'Bạn đã chọn đủ các câu.'}</p><button class="primary wide" data-act="submit">Xác nhận nộp</button>`,
+  );
+}
+function submit() {
+  modal.close();
+  const s = deck.session,
+    results = s.order.map((i) => [deck.cards[i], s.answers[i]?.pick === s.choices[i].k, i]);
+  for (const [c, ok, i] of results) {
+    mark(c, ok);
+    if (!ok) s.miss.push(i);
+  }
+  record(results);
+  finish(results.filter(([, ok]) => ok).length);
+}
+function finish(right) {
+  const s = deck.session,
+    n = s.order.length,
+    b = s.miss.length;
   delete deck.session;
   save();
-  let n = s.order.length,
-    b = s.miss.length;
-  window.scrollTo(0, 0);
-  app.innerHTML =
-    '<div class="center"><div class="cover"><div class="label">Hoàn thành lượt học</div><h1 class="block">' +
-    (n - b) +
-    ' / ' +
-    n +
-    (s.mode ? ' câu đúng' : ' thẻ đã nhớ') +
-    '</h1><p>' +
-    esc(deck.title) +
-    '</p><div class="row">' +
-    (b ? '<button class="lime" id="redo">Ôn lại ' + b + ' câu</button>' : '') +
-    '<button data-act="view">Về bộ học</button><button data-act="start" data-arg="' +
-    (s.mode ? 0 : 1) +
-    '">' +
-    (s.mode ? 'Học flashcard' : 'Làm quiz') +
-    '</button></div></div>' +
-    s.miss
-      .map(
-        (i) =>
-          '<div class="rec"><b>' +
-          esc(deck.cards[i].q) +
-          '</b><p class="flat">' +
-          esc(deck.cards[i].a) +
-          '</p>' +
-          source(deck.cards[i]) +
-          '</div>',
-      )
-      .join('') +
-    '</div>';
-  if (b) $('redo').onclick = () => launch(s.mode, mix(s.miss));
+  const other = !s.mode && cache.some((d) => dueCount(d));
+  screen(
+    'done',
+    `<div class="center"><section class="sheet score"><p>${esc(deck.title)}</p><b class="big">${s.mode === 2 ? ((10 * right) / n).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) : right + '/' + n}</b><p>${s.mode === 2 ? `điểm, đúng ${right} trên ${n} câu` : s.mode ? 'câu đúng' : 'thẻ đã nhớ'}</p>
+<div class="row">${b ? `<button class="primary" id="redo">Ôn lại ${b} câu</button>` : ''}${other ? '<button data-act="review">Ôn tiếp thẻ đến hạn</button>' : ''}<button data-act="view">Về bộ thẻ</button></div></section>
+${s.miss
+  .map((i) => {
+    const c = deck.cards[i],
+      picked = s.choices?.[i].a[s.answers[i]?.pick];
+    return `<article class="rec"><p class="q">${esc(c.q)}</p>${s.mode === 2 ? `<p class="mine">${picked === undefined ? 'Bỏ trống' : 'Bạn chọn: ' + esc(picked)}</p>` : ''}<p class="a">${esc(c.a)}</p>${source(c)}</article>`;
+  })
+  .join('')}</div>`,
+  );
+  if (b) $('redo').onclick = () => launch(s.mode === 2 ? 1 : s.mode, mix(s.miss));
+}
+const WEEK = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
+function bars(values, first, unit) {
+  const top = Math.max(1, ...values);
+  return `<ol class="bars">${values
+    .map((n, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() + first + i);
+      const day = first + i ? WEEK[d.getDay()] : 'Nay';
+      return `<li aria-label="${d.toLocaleDateString('vi-VN')}: ${n} ${unit}"><span>${n || ''}</span><i style="height:${(100 * n) / top}%"></i><small>${day}</small></li>`;
+    })
+    .join('')}</ol>`;
+}
+async function stats() {
+  if (busy) return;
+  deck = null;
+  modal.close();
+  const s = summarize(await db('getAll', undefined, 'logs'), cache);
+  const rate = (d) => Math.round((100 * d.ok) / d.n);
+  screen(
+    'stats',
+    `<div class="center"><div class="bar"><h1>Thống kê học tập</h1><button class="link" data-act="home">Trang chính</button></div>
+${
+  s.total
+    ? `<dl class="facts"><div><dt>Lượt trả lời hôm nay</dt><dd>${s.today}</dd></div><div><dt>Số ngày học liên tiếp</dt><dd>${s.streak}</dd></div><div><dt>Tỉ lệ đúng</dt><dd>${Math.round((100 * s.right) / s.total)}%</dd></div></dl>
+<section class="sheet"><h2>Lượt trả lời trong 14 ngày qua</h2>${bars(s.perDay, -13, 'lượt trả lời')}</section>
+<section class="sheet"><h2>Thẻ đến hạn trong 7 ngày tới</h2>${bars(s.ahead, 0, 'thẻ đến hạn')}</section>
+${s.decks.length ? `<section class="sheet"><h2>Từng bộ thẻ</h2><table><thead><tr><th scope="col">Bộ thẻ</th><th scope="col">Lượt</th><th scope="col">Đúng</th></tr></thead><tbody>${s.decks.map((d) => `<tr><th scope="row">${esc(d.title)}</th><td>${d.n}</td><td>${rate(d)}%</td></tr>`).join('')}</tbody></table></section>` : ''}
+${s.hard.length ? `<section class="sheet"><h2>Thẻ hay sai nhất</h2>${s.hard.map((c) => `<div class="rec"><p class="q">${esc(c.q)}</p><p class="a">${esc(c.a)}</p><p class="mine">Sai ${c.n} lần</p></div>`).join('')}</section>` : ''}`
+    : '<p class="empty">Chưa có dữ liệu. Lật vài thẻ hoặc làm một lượt trắc nghiệm, kết quả sẽ hiện ở đây.</p>'
+}</div>`,
+  );
 }
 const actions = {
   home: () => home(),
@@ -634,6 +763,11 @@ const actions = {
   demo,
   generate,
   cancel: () => abort.abort(),
+  peek: (_, el) => turn(el),
+  review,
+  stats,
+  backup,
+  pickBackup: () => $('restore').click(),
   openSet,
   view,
   downloadSet,
@@ -657,9 +791,12 @@ const actions = {
     resetEdit();
   },
   flip,
-  rate: (ok) => rate(!!ok),
+  rate,
   answer,
   next,
+  go,
+  handIn,
+  submit,
 };
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -667,17 +804,32 @@ document.addEventListener('click', (e) => {
 });
 document.addEventListener('keydown', (e) => {
   if (modal.open || e.repeat || e.ctrlKey || e.altKey || e.metaKey) return;
-  if ($('flip') && e.key === ' ') {
-    if (e.target.closest('button:not(#flip), a, summary')) return;
-    e.preventDefault();
-    flip();
+  const digit = '1234'.indexOf(e.key);
+  if ($('flip')) {
+    if (e.key === ' ' && !e.target.closest('button:not(#flip), a, summary')) {
+      e.preventDefault();
+      flip();
+    } else if (digit >= 0 && document.querySelector('.grades')) rate(digit + 1);
   } else if (document.querySelector('.ans')) {
-    let i = 'abcd1234'.indexOf(e.key.toLowerCase());
+    const i = 'abcd1234'.indexOf(e.key.toLowerCase());
     if (i >= 0 && e.key.length === 1) answer(i % 4);
-    if (e.key === 'ArrowRight' && $('next')) next();
+    if (e.key === 'ArrowRight') $('clock') ? go(deck.session.pos + 1) : $('next') && next();
+    if (e.key === 'ArrowLeft' && $('clock')) go(deck.session.pos - 1);
   }
 });
-db('getAll').then((a) => {
-  cache = a.sort((x, y) => y.time - x.time);
+window.addEventListener('popstate', ({ state }) => {
+  modal.close();
+  if (state === 'stats') stats();
+  else if (state === 'study' && deck?.session) render();
+  else if (state && deck) view();
+  else home();
+});
+history.replaceState(null, '');
+db('getAll').then((all) => {
+  cache = all.sort((x, y) => y.time - x.time);
+  const old = cache.filter(upgrade);
+  if (old.length) db('put', old);
   home();
 });
+if ('serviceWorker' in navigator)
+  navigator.serviceWorker.register('./sw.js', { scope: './study' }).catch(() => {});

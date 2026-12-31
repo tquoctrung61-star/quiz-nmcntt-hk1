@@ -1,0 +1,16 @@
+{
+  "name": "Lật Thẻ",
+  "short_name": "Lật Thẻ",
+  "description": "Biến tài liệu thành thẻ nhớ, trắc nghiệm và lịch ôn tập",
+  "lang": "vi",
+  "start_url": "./study.html",
+  "scope": "./study",
+  "display": "standalone",
+  "background_color": "#e9ebf5",
+  "theme_color": "#ffffff",
+  "icons": [
+    { "src": "./icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "./icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

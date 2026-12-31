@@ -11,7 +11,14 @@ export function addText(ctx, src, text) {
   ctx.docs.push({ src, text: trimmed });
 }
 async function unzip(data) {
-  if (!window.JSZip) throw Error('Không tải được thư viện đọc tệp. Hãy tải lại trang.');
+  if (!window.JSZip)
+    await new Promise((ok, fail) => {
+      const script = document.createElement('script');
+      script.src = './jszip.min.js';
+      script.onload = ok;
+      script.onerror = () => fail(Error('Không tải được thư viện đọc tệp. Hãy tải lại trang.'));
+      document.head.append(script);
+    });
   return JSZip.loadAsync(data);
 }
 async function unpack(ctx, f, kind) {
