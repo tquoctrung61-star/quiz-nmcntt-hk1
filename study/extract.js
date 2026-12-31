@@ -12,13 +12,52 @@ function tokens(s) {
 }
 const bad =
   /^(?:bài giảng|mục tiêu|mục lục|trang \d+|slide \d+|tài liệu tham khảo|nguồn|ví dụ|ghi chú|đáp án|câu hỏi|trả lời|tóm tắt|correct answer|lưu ý|kết luận|thảo luận|phần \d+|nhóm gv|nội dung chính|bài tập)(?:\s|:|$)/i;
+// Trang mục tiêu bài học chỉ nói sẽ học gì
+const goals = /sau khi học xong|mục tiêu (?:bài|học)/i;
+const accented = /[\u00C0-\u024F\u1E00-\u1EFF]/;
+const programming = /\b(?:print|input|range|printf|cout|console)\s*[(<.]|\bdef \w+\(|#include/;
+// Dòng code: bỏ chuỗi và chú thích ra thì không còn chữ có dấu, và có cú pháp lập trình
+function isCode(line) {
+  const bare = line.replace(/(["'“”‘’]).*?["'“”‘’]/g, '""').replace(/#.*$/, '');
+  return (
+    !accented.test(bare) &&
+    /^[a-z_][\w.[\]]*\s*[-+*/%]?=|\w\(|[{}[\]]|;$|^(?:for|while|if|elif|def|class|else|try|except)\b.*:|^(?:import|from)\s\w|[<>=!]=|<class|""/.test(
+      bare,
+    )
+  );
+}
+const exercise =
+  /viết (?:một |1 )?(?:chương trình|hàm|đoạn)|^(?:bài tập|bài|đề bài|yêu cầu)\s*\d*\s*[:.]|^(?:hãy|nhập|in ra|xuất ra|tính (?:tổng|trung bình|tích|số|diện tích|tiền)|kiểm tra (?:xem|số))\s/i;
+const outline = /(?:^|[^\s\d.,/-])0\d\s+\p{Lu}|^(?:sau khi học|sinh viên |phân biệt được|nắm |vận dụng )/iu;
+const admin =
+  /trường đại học|học kỳ|năm học|mã (?:nhóm|học phần|lớp|sinh viên|đề)|họ (?:và )?tên|giảng viên|thời gian làm bài/i;
+// Mục lục, tiêu đề, đề bài, thông tin lớp: có chữ nhưng không phải kiến thức để hỏi
+const isNoise = (s) =>
+  outline.test(s) ||
+  exercise.test(s) ||
+  (admin.test(s) && s.length < 90 && !/\slà\s/.test(s)) ||
+  (s === s.toUpperCase() && s.split(' ').length > 2 && !/[:=]/.test(s));
+const label =
+  /^(?:yêu cầu|cú pháp|ứng dụng|kết quả|kiểu dữ liệu|nguyên nhân|hậu quả|gợi ý|quy tắc|ưu điểm|nhược điểm|đặc điểm|mục đích|công dụng|ý nghĩa|cách|bước|trình bày|một|các|những|thông qua|phân biệt|theo dõi|dùng|sử dụng|chuẩn bị|dữ liệu vào|đầu vào|đầu ra|input|output|nếu|vui lòng|vấn đề|in ra|trong|để|từ|do|vì|có)(?:\s|$)/i;
+const dangling =
+  /\s(?:về|gồm|được|vừa|của|là|sau|để|và|hoặc|khi|với|bởi|từ|tại|trong|các|những|không quá|được gọi|phải|thì|một|như|bằng)$/i;
+const balanced = (s) =>
+  (s.match(/[([]/g) || []).length === (s.match(/[)\]]/g) || []).length &&
+  (s.match(/["“”]/g) || []).length % 2 === 0;
+const syllable = /^(?:ngh?|nh|gh|gi|kh|ph|th|tr|ch|qu|[bcdghklmnprstvx])?[aeiouy]{1,3}(?:ch|ng|nh|[cmnpt])?$/;
+// Từ mượn như "enumerate", "Word": không theo cấu tạo âm tiết tiếng Việt
+const foreign = (w) =>
+  !syllable.test(w.normalize('NFD').replace(/\p{M}/gu, '').replace(/đ/gi, 'd').toLowerCase()) &&
+  !accented.test(w);
 export function extract(docs, limit) {
+  const coded = programming.test(docs.map((d) => d.text).join('\n'));
   const all = [],
     pending = [],
     freq = new Map(),
     seen = new Set(),
     usedAns = new Set(),
-    usedLines = new Set();
+    usedLines = new Set(),
+    pairs = new Map();
   function push(q, a, text, src, score, kind) {
     q = clean(q);
     a = clean(a)
@@ -40,6 +79,7 @@ export function extract(docs, limit) {
     all.push({ q, a, text: text.slice(0, 720), src, score, kind });
   }
   for (let { src, text } of docs) {
+    if (/ · (?:Trang|Slide) /.test(src) && goals.test(text) && text.length < 1500) continue;
     let lines = text
       .normalize('NFC')
       .split(/\r?\n/)
@@ -49,7 +89,7 @@ export function extract(docs, limit) {
           .replace(/^#{1,6}\s+/, '')
           .replace(/^\d{1,3}[.)]\s+/, ''),
       )
-      .filter(Boolean);
+      .filter((s) => s && !(coded && isCode(clean(s))));
     for (let i = 0; i < lines.length; i++) {
       let raw = lines[i],
         s = clean(raw);
@@ -114,7 +154,8 @@ export function extract(docs, limit) {
           bad.test(sentence) ||
           sentence.endsWith('?') ||
           /^[A-D][.)]\s+/.test(sentence) ||
-          /\bhttps?:/.test(sentence)
+          /\bhttps?:/.test(sentence) ||
+          isNoise(sentence)
         )
           continue;
         let match = sentence.match(
@@ -126,7 +167,16 @@ export function extract(docs, limit) {
           if (
             term.split(/\s+/).length <= 10 &&
             /\p{L}/u.test(term) &&
+            /^(?:\p{L}|\d+\p{L})/u.test(term) &&
             !bad.test(term) &&
+            !label.test(term) &&
+            !dangling.test(term) &&
+            balanced(term) &&
+            !/["“”]/.test(term) &&
+            !dangling.test(def) &&
+            balanced(def) &&
+            (/\p{L}/u.test(def) || def.replace(/\D/g, '').length > 2) &&
+            /^[\p{L}\d(“"'<≥≤]/u.test(def) &&
             !/^(đây|đó|nó|ví dụ|ta|chúng ta|một số|vì sao|tại sao|đáp án|there|it|this|slide|hình|bảng|vậy|khi|với|cho|và|hoặc|ví dụ sau|như|câu \d+)(?:\s|$)/i.test(
               term,
             ) &&
@@ -157,31 +207,59 @@ export function extract(docs, limit) {
             let t = key(w[0]);
             freq.set(t, (freq.get(t) || 0) + 1);
           }
-          pending.push([sentence, src, words]);
+          for (let [i, w] of words.entries())
+            if (words[i + 1]?.index === w.index + w[0].length + 1) {
+              let t = key(w[0] + ' ' + words[i + 1][0]);
+              pairs.set(t, (pairs.get(t) || 0) + 1);
+            }
+          if (!dangling.test(sentence) && !sentence.endsWith(':') && balanced(sentence))
+            pending.push([sentence, src, words]);
         }
       }
     }
   }
-  for (let [sentence, src, words] of pending) {
-    let rank = (w) =>
-      Math.min(4, Math.log2(freq.get(key(w[0])) || 1)) +
-      (w[0].length >= 5 ? 1 : 0) +
-      (/^[A-ZĐ]{2,}[\w+#]*$/.test(w[0])
-        ? 7
-        : /^\d{2,}$/.test(w[0])
-          ? 4
-          : /^\p{Lu}/u.test(w[0]) && w.index > 0
-            ? 2
-            : 0);
-    let best = words.reduce((a, b) => (rank(b) > rank(a) ? b : a)),
-      pos = best.index,
-      end = pos + best[0].length,
-      idx = words.indexOf(best);
-    if (!/^[A-ZĐ0-9]{2,}/.test(best[0])) {
-      let nxt = words[idx + 1],
-        prev = words[idx - 1];
-      if (nxt && nxt.index === end + 1 && end - pos + nxt[0].length < 27) end += nxt[0].length + 1;
-      else if (prev && prev.index + prev[0].length + 1 === pos) pos = prev.index;
+  // Độ gắn kết của hai tiếng đứng cạnh nhau: "chương trình" cao, "trình biên" thấp
+  const bond = (a, b) => {
+    if (!a || !b || b.index !== a.index + a[0].length + 1) return 0;
+    const n = pairs.get(key(a[0] + ' ' + b[0])) || 0;
+    return n < 3 ? 0 : n ** 2 / (freq.get(key(a[0])) * freq.get(key(b[0])));
+  };
+  // Các đoạn che được mà không cắt đôi từ ghép: [vị trí đầu, vị trí cuối, điểm]
+  function blanks(sentence, words) {
+    const found = [];
+    for (let i = 0; i < words.length; i++) {
+      const w = words[i],
+        text = w[0],
+        common = Math.min(4, Math.log2(freq.get(key(text)) || 1)),
+        near = (o) => o && /^\p{Lu}/u.test(o[0]);
+      if (/^[A-ZĐ]{2,}[\w+#]*$/.test(text)) found.push([w.index, w.index + text.length, 8 + common]);
+      else if (/^\d{2,}$/.test(text) && !/[.,]$/.test(sentence.slice(0, w.index)))
+        found.push([w.index, w.index + text.length, 5]);
+      else if (w.index > 0 && near(w) && !near(words[i - 1])) {
+        let j = i; // tên riêng nhiều tiếng: Điện Biên Phủ, Microsoft Word
+        while (near(words[j + 1]) && words[j + 1].index === words[j].index + words[j][0].length + 1) j++;
+        if (j > i || foreign(text)) found.push([w.index, words[j].index + words[j][0].length, 6 + common]);
+      } else if (foreign(text) && text.length > 2) found.push([w.index, w.index + text.length, 4 + common]);
+      const here = bond(w, words[i + 1]);
+      if (here >= 0.25 && here > bond(words[i - 1], w) && here > bond(words[i + 1], words[i + 2]))
+        found.push([w.index, words[i + 1].index + words[i + 1][0].length, 3 + 2 * here]);
+    }
+    return found;
+  }
+  function gap([sentence, src, words], strict) {
+    let [pos, end, rank] = [0, 0, -1];
+    if (strict) {
+      for (let b of blanks(sentence, words)) if (b[2] > rank) [pos, end, rank] = b;
+      if (
+        rank < 0 ||
+        sentence.split(' ').length < 6 ||
+        (coded && /[=➔→%{}]/.test(sentence)) ||
+        /^\p{Ll}/u.test(sentence)
+      )
+        return;
+    } else {
+      let w = words.reduce((a, b) => (b[0].length > a[0].length ? b : a));
+      [pos, end, rank] = [w.index, w.index + w[0].length, 0];
     }
     let ans = sentence.slice(pos, end),
       rest = sentence.slice(0, pos) + '____' + sentence.slice(end);
@@ -191,10 +269,13 @@ export function extract(docs, limit) {
         ans,
         sentence,
         src,
-        53 + rank(best) + (sentence.length > 45 ? 3 : 0),
+        53 + rank + (sentence.length > 45 ? 3 : 0),
         'gap',
       );
   }
+  for (let p of pending) gap(p, true);
+  // Ghi chú quá ngắn để đếm từ ghép: thà có thẻ để sửa còn hơn không có
+  if (all.length < 5) for (let p of pending) gap(p, false);
   let chosen = [];
   for (let c of all.sort((a, b) => b.score - a.score)) {
     let a = key(c.a);
