@@ -25,12 +25,12 @@ test('lịch ôn: thẻ đến hạn hiện ở trang chính và ôn được ng
     await page.click('.g' + g);
   }
   await page.click('.logo');
-  assert.match(await page.innerText('#today'), /0/);
+  assert.equal(await page.innerText('.due b'), '0');
   await page.clock.fastForward(days(3));
   await page.reload();
-  await page.waitForSelector('#today .primary');
-  assert.match(await page.innerText('#today'), /2\s+thẻ, trong 1 bộ/);
-  await page.click('text=Ôn ngay');
+  await page.waitForSelector('#today .lime');
+  assert.match(await page.innerText('#today'), /2 thẻ đến hạn trong 1 bộ/);
+  await page.click('#today .lime');
   assert.match(await page.innerText('.tag'), /1 \/ 2/);
   assert.deepEqual(page.errors, []);
 });

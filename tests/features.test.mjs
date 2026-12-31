@@ -35,7 +35,7 @@ test('trắc nghiệm: chấm, tiếp tục sau khi tải lại, ôn câu sai', 
   while ((await decks(page))[0].session.pos !== 1);
   await page.reload();
   await page.click('.deck');
-  await page.click('text=Tiếp tục trắc nghiệm (2/4)');
+  await page.click('text=Tiếp tục làm trắc nghiệm (2/4)');
   for (let i = 0; i < 3; i++) {
     const [deck] = await decks(page);
     await page.keyboard.press('abcd'[deck.session.choice.k]);

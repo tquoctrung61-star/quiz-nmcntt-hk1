@@ -1,27 +1,21 @@
 // Chạy offline cho study.html. Phạm vi đăng ký là "./study" nên không đụng tới quiz ở index.html.
-const VERSION = '6abe6d95';
+const VERSION = '9912991c';
 const CACHE = 'lat-the-' + VERSION;
 const FILES = [
   './study.html',
   './manifest.webmanifest',
   './icons/icon.svg',
   './jszip.min.js',
-  './study/app.js?v=6abe6d95',
-  './study/backup.js?v=6abe6d95',
-  './study/extract.js?v=6abe6d95',
-  './study/fsrs.js?v=6abe6d95',
-  './study/read.js?v=6abe6d95',
-  './study/schedule.js?v=6abe6d95',
-  './study/stats.js?v=6abe6d95',
-  './study/store.js?v=6abe6d95',
-  './study/style.css?v=6abe6d95',
-  './study/text.js?v=6abe6d95',
-  './study/fonts/be-vietnam-pro-latin-400-normal.woff2',
-  './study/fonts/be-vietnam-pro-latin-600-normal.woff2',
-  './study/fonts/be-vietnam-pro-vietnamese-400-normal.woff2',
-  './study/fonts/be-vietnam-pro-vietnamese-600-normal.woff2',
-  './study/fonts/phudu-latin-wght-normal.woff2',
-  './study/fonts/phudu-vietnamese-wght-normal.woff2'
+  './study/app.js?v=9912991c',
+  './study/backup.js?v=9912991c',
+  './study/extract.js?v=9912991c',
+  './study/fsrs.js?v=9912991c',
+  './study/read.js?v=9912991c',
+  './study/schedule.js?v=9912991c',
+  './study/stats.js?v=9912991c',
+  './study/store.js?v=9912991c',
+  './study/style.css?v=9912991c',
+  './study/text.js?v=9912991c'
 ];
 
 self.addEventListener('install', (e) => {

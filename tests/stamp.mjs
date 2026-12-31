@@ -13,8 +13,7 @@ const files = (dir) =>
     .sort();
 
 export function stamped() {
-  const parts = files('study/'),
-    fonts = files('study/fonts/');
+  const parts = files('study/');
   let page = read('study.html'),
     worker = read('sw.js');
   const plain = [page, worker]
@@ -38,7 +37,6 @@ export function stamped() {
     './icons/icon.svg',
     './jszip.min.js',
     ...parts.map((n) => `./study/${n}?v=${v}`),
-    ...fonts.map((n) => `./study/fonts/${n}`),
   ];
   worker = worker
     .replace(/VERSION = '\w+'/, `VERSION = '${v}'`)

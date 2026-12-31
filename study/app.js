@@ -101,43 +101,34 @@ function screen(name, html, top = true) {
   app.innerHTML = html;
   if (top) window.scrollTo(0, 0);
 }
+const MODES = ['lật thẻ', 'làm trắc nghiệm', 'thi thử'];
 const sample =
   'RAM là bộ nhớ làm việc tạm thời, mất dữ liệu khi tắt máy.\nCPU là bộ phận thực hiện lệnh và xử lý phép tính.\nDNS là hệ thống phân giải tên miền thành địa chỉ IP.\nRouter là thiết bị chuyển tiếp gói tin giữa các mạng.\nSQL là ngôn ngữ truy vấn dữ liệu có cấu trúc.\nKhóa chính: Một cột hoặc nhóm cột xác định duy nhất mỗi bản ghi.\nHọc có giám sát là phương pháp học từ các mẫu có nhãn.\nHọc không giám sát là phương pháp tìm cấu trúc trong dữ liệu chưa gán nhãn.';
-const icon = {
-  file: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 5h17l9 9v29H12z"/><path d="M29 5v9h9M24 37V22m-6 6 6-6 6 6"/></svg>',
-};
+const maker = `<section class="box" id="maker"><h2>Tạo bộ thẻ mới</h2><div class="split"><div>
+  <div class="tabs"><button id="ft" class="on" data-act="tab" data-arg="0">Tải tài liệu</button><button id="pt" data-act="tab" data-arg="1">Dán văn bản</button></div>
+  <div id="fileBox">
+    <input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv">
+    <button id="drop" class="drop" data-act="browse"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="22" fill="#d5f0df"/><path d="M22 27V11m-7 7 7-7 7 7M11 26v6h22v-6" fill="none" stroke="#08675c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Chọn file hoặc kéo thả vào đây</strong><span class="small dim">PDF, DOCX, PPTX, TXT, MD, TSV hoặc ZIP, tối đa 250 MB</span></button>
+    <div id="chosen" class="filelist"></div>
+  </div>
+  <div id="textBox" hidden>
+    <textarea id="paste" aria-label="Nội dung cần ôn" maxlength="2000000" placeholder="Dán ghi chú, hoặc mỗi dòng một cặp thuật ngữ và định nghĩa. Ví dụ: DNS là hệ thống phân giải tên miền thành địa chỉ IP."></textarea>
+  </div></div>
+  <div class="form">
+    <label class="field">Tên bộ thẻ<input type="text" maxlength="90" id="title" placeholder="Để trống thì lấy tên tài liệu"></label>
+    <label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label>
+    <button class="primary wide" id="build" data-act="generate">Tạo bộ thẻ</button>
+    <button class="wide" id="cancel" data-act="cancel" hidden>Hủy</button>
+    <div class="warn" id="status" role="status"></div>
+  </div></div></section>`;
 function home(scroll = false) {
   if (busy) return;
   deck = null;
   modal.close();
   selections = [];
-  screen(
-    null,
-    `<div class="home">
-<section class="maker" aria-labelledby="hello">
-  <h1 id="hello">Thả tài liệu vào, lật thẻ để nhớ</h1>
-  <div class="tabs"><button id="ft" class="on" data-act="tab" data-arg="0">Tải tài liệu</button><button id="pt" data-act="tab" data-arg="1">Dán văn bản</button></div>
-  <div id="fileBox">
-    <input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv">
-    <button id="drop" class="drop" data-act="browse">${icon.file}<strong>Chọn file hoặc kéo thả vào đây</strong><small>PDF, DOCX, PPTX, TXT, MD, TSV hoặc ZIP, tối đa 250 MB</small></button>
-    <div id="chosen" class="filelist"></div>
-  </div>
-  <div id="textBox" hidden>
-    <textarea id="paste" aria-label="Nội dung cần ôn" maxlength="2000000" placeholder="Dán ghi chú, hoặc mỗi dòng một cặp thuật ngữ và định nghĩa. Ví dụ: DNS là hệ thống phân giải tên miền thành địa chỉ IP."></textarea>
-  </div>
-  <div class="fields">
-    <label class="field">Tên bộ thẻ<input type="text" maxlength="90" id="title" placeholder="Để trống thì lấy tên tài liệu"></label>
-    <label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label>
-  </div>
-  <button class="primary wide" id="build" data-act="generate">Tạo bộ thẻ</button>
-  <div class="warn" id="status" role="status"></div>
-  <button class="wide" id="cancel" data-act="cancel" hidden>Hủy</button>
-  <button class="link" data-act="demo">Thử với ghi chú mẫu</button>
-</section>
-<div id="today">${today()}</div>
-</div>
-<div id="library">${library()}</div>`,
-  );
+  const list = `<div id="library">${library()}</div>`;
+  // đã có bộ thẻ thì danh sách đứng trước ô tạo mới
+  screen(null, `<div id="today">${today()}</div>` + (cache.length ? list + maker : maker + list));
   $('files').onchange = (e) => {
     chooseFiles(e.target.files);
     e.target.value = '';
@@ -158,7 +149,7 @@ function home(scroll = false) {
 }
 // Thẻ hai mặt. Mặt đang úp được ẩn với trình đọc màn hình.
 function twoSided(id, act, front, back) {
-  return `<button id="${id}" class="flash" data-act="${act}"><span class="face front">${front}<small>Bấm để lật</small></span><span class="face back" aria-hidden="true">${back}<small>Bấm để lật lại</small></span></button>`;
+  return `<button id="${id}" class="flash" data-act="${act}"><span class="face front">${front}<span class="small">Bấm để lật</span></span><span class="face back" aria-hidden="true">${back}<span class="small">Bấm để lật lại</span></span></button>`;
 }
 function turn(el) {
   const back = el.classList.toggle('turned');
@@ -167,30 +158,25 @@ function turn(el) {
   return back;
 }
 function today() {
-  const due = cache.reduce((n, d) => n + dueCount(d), 0);
-  if (due)
-    return `<section class="sheet today"><p>Hôm nay cần ôn</p><b class="big">${due}</b><p>thẻ, trong ${cache.filter((d) => dueCount(d)).length} bộ</p><button class="primary" data-act="review">Ôn ngay</button></section>`;
-  if (cache.some((d) => d.cards.some((c) => c.sched)))
-    return '<section class="sheet today"><p>Hôm nay cần ôn</p><b class="big">0</b><p>Đã ôn hết thẻ đến hạn. Học thêm thẻ mới ở các bộ bên dưới.</p></section>';
-  return twoSided(
-    'peek',
-    'peek',
-    '<strong>Vì sao lật thẻ lại nhớ lâu?</strong>',
-    '<strong>Vì phải tự nhớ ra trước khi xem đáp án. Thẻ nào khó sẽ quay lại sớm, thẻ dễ thì giãn ra.</strong>',
-  );
+  const cards = cache.flatMap((d) => d.cards),
+    count = (f) => cards.filter(f).length,
+    due = cache.reduce((n, d) => n + dueCount(d), 0),
+    known = count((c) => c.know),
+    open = cache.findIndex((d) => d.session);
+  return `<section class="hero"><div><div class="over">Góc tự học</div><h1>Biến tài liệu thành bài ôn</h1><p>${due ? `Hôm nay có ${due} thẻ đến hạn trong ${cache.filter((d) => dueCount(d)).length} bộ.` : 'Tải bài giảng hoặc dán ghi chú để có thẻ nhớ, trắc nghiệm và đề thi thử.'}</p><div class="row">${due ? `<button class="lime" data-act="review">Ôn ${due} thẻ đến hạn →</button>` : ''}<button class="${due ? 'darkbtn' : 'lime'}" data-act="toMaker">Tạo bộ thẻ mới</button>${cache.length ? '' : '<button class="darkbtn" data-act="demo">Thử với ghi chú mẫu</button>'}</div></div><div class="dial" style="--pc:${cards.length ? (100 * known) / cards.length : 0}%"><div><b>${known}</b><span>thẻ đã nhớ</span></div></div></section>
+<div class="stats"><div><span>Tổng số thẻ</span><b>${cards.length}</b></div><div class="due"><span>Đến hạn hôm nay</span><b>${due}</b></div><div class="wrong"><span>Làm sai</span><b>${count((c) => c.wrong)}</b></div><div class="star"><span>★ Đã đánh dấu</span><b>${count((c) => c.star)}</b></div></div>
+${open < 0 ? '' : `<div class="box resume"><div><b>${esc(cache[open].title)}</b><br><span class="small dim">Đang ${MODES[cache[open].session.mode]}, ${cache[open].session.pos + 1}/${cache[open].session.order.length}</span></div><button class="primary" data-act="openResume" data-arg="${open}">Tiếp tục →</button></div>`}`;
 }
 function library() {
-  return `<div class="bar"><h2>Bộ thẻ của bạn</h2><div class="row">${cache.length ? '<button data-act="backup">Sao lưu</button>' : ''}<button data-act="pickBackup">Khôi phục</button><input type="file" id="restore" accept=".json" hidden></div></div>
+  return `<div class="bar tools"><h2>Bộ thẻ của bạn</h2><div class="row">${cache.length ? '<button class="small" data-act="backup">Sao lưu</button>' : ''}<button class="small" data-act="pickBackup">Khôi phục</button><input type="file" id="restore" accept=".json" hidden></div></div>
 ${store.ok ? '' : '<p class="warn">Trình duyệt đang chặn lưu dữ liệu. Bộ thẻ sẽ mất khi đóng trang, hãy sao lưu ra file.</p>'}
-${cache.length ? '<div class="decks">' + cache.map(notebook).join('') + '</div>' : '<p class="empty">Chưa có bộ thẻ nào. Bộ đầu tiên sẽ nằm ở đây sau khi bạn tạo.</p>'}`;
+${cache.length ? '<div class="grid">' + cache.map(tile).join('') + '</div>' : '<p class="empty">Chưa có bộ thẻ nào. Bộ đầu tiên sẽ nằm ở đây sau khi bạn tạo.</p>'}`;
 }
-// Bìa vở với nhãn vở: màu bìa cố định theo từng bộ để dễ nhận ra
-function notebook(d, i) {
-  const cover = [...d.id].reduce((n, ch) => n + ch.charCodeAt(0), 0) % 4,
-    due = dueCount(d),
+function tile(d, i) {
+  const due = dueCount(d),
     known = d.cards.filter((c) => c.know).length,
     wrong = d.cards.filter((c) => c.wrong).length;
-  return `<button class="deck c${cover}" data-act="openSet" data-arg="${i}"><span class="nhan"><strong>${esc(d.title)}</strong><span>${d.cards.length} thẻ</span><span>${known} đã nhớ${wrong ? ', ' + wrong + ' câu sai' : ''}</span>${due ? '<span class="due">' + due + ' thẻ đến hạn</span>' : ''}</span>${progress(d)}</button>`;
+  return `<button class="card deck" data-act="openSet" data-arg="${i}"><span class="bar"><strong>${esc(d.title)}</strong><span class="badge ${due ? 'flag' : ''}">${due ? due + ' đến hạn' : d.cards.length + ' thẻ'}</span></span><span><span class="bar small dim"><span>${known || wrong ? `${known} đã nhớ${wrong ? ` · ${wrong} sai` : ''}` : 'Chưa học'}</span><span class="arrow" aria-hidden="true">→</span></span>${progress(d)}</span></button>`;
 }
 function progress(d) {
   return `<span class="rail"><i style="width:${(100 * d.cards.filter((c) => c.know).length) / d.cards.length}%"></i></span>`;
@@ -325,7 +311,6 @@ function review() {
 function source(c) {
   return `<details><summary>${esc(c.src)}</summary><div class="source">${esc(c.text)}</div></details>`;
 }
-const MODES = ['lật thẻ', 'trắc nghiệm', 'thi thử'];
 function view() {
   part = 0;
   const list = deck.cards,
@@ -335,12 +320,12 @@ function view() {
   screen(
     'set',
     `<div class="center"><div class="bar"><button class="link" data-act="home">Trang chính</button><div class="row"><button data-act="downloadSet">Xuất TSV</button><button class="red" data-act="removeSet">Xóa bộ</button></div></div>
-<section class="sheet head"><h1>${esc(deck.title)}</h1><p>${list.length} thẻ, ${count((c) => c.know)} đã nhớ, ${count((c) => c.wrong)} câu sai, <span id="starCount">${count((c) => c.star)}</span> đã đánh dấu</p>
-<div class="row"><button class="primary" id="flash" data-act="start" data-arg="0">Lật thẻ${due ? ' (' + due + ' đến hạn)' : ''}</button><button id="quiz" data-act="start" data-arg="1">Trắc nghiệm</button><button id="exam" data-act="start" data-arg="2">Thi thử</button></div></section>
+<section class="hero"><div><h1>${esc(deck.title)}</h1><p>${list.length} thẻ, ${count((c) => c.know)} đã nhớ, ${count((c) => c.wrong)} câu sai, <span id="starCount">${count((c) => c.star)}</span> đã đánh dấu</p>
+<div class="row"><button class="lime" id="flash" data-act="start" data-arg="0">Lật thẻ${due ? ' (' + due + ' đến hạn)' : ''}</button><button class="darkbtn" id="quiz" data-act="start" data-arg="1">Trắc nghiệm</button><button class="darkbtn" id="exam" data-act="start" data-arg="2">Thi thử</button></div></div></section>
 ${s ? `<button class="wide resume" data-act="resume">Tiếp tục ${MODES[s.mode]} (${s.pos + 1}/${s.order.length})</button>` : ''}
 ${deck.notes.length ? '<div class="warn">' + deck.notes.map(esc).join('<br>') + '</div>' : ''}
 <div class="bar"><h2>Các thẻ</h2><button data-act="edit" data-arg="-1">Thêm thẻ</button></div>
-<p class="muted">Thẻ được tạo tự động nên có thể sai. Mở nguồn dưới mỗi thẻ để đối chiếu.</p>
+<p class="dim">Thẻ được tạo tự động nên có thể sai. Mở nguồn dưới mỗi thẻ để đối chiếu.</p>
 <input type="search" id="search" aria-label="Tìm thẻ" placeholder="Tìm câu hỏi hoặc đáp án"><div id="records"></div></div>`,
   );
   $('search').oninput = () => {
@@ -513,7 +498,7 @@ function start(mode) {
     `<label class="field">Phạm vi<select id="scope">${choices.map((o) => `<option value="${o.id}">${o.name} (${o.items.length})</option>`).join('')}</select></label>
 ${
   mode === 2
-    ? `<div class="fields"><label class="field">Số câu<input type="number" id="count" min="1" max="${most}" value="${Math.min(20, most)}"></label><label class="field">Số phút<input type="number" id="minutes" min="1" max="180" value="${Math.min(20, most)}"></label></div><p class="muted">Được đổi đáp án tới khi nộp. Hết giờ bài tự nộp.</p>`
+    ? `<div class="fields"><label class="field">Số câu<input type="number" id="count" min="1" max="${most}" value="${Math.min(20, most)}"></label><label class="field">Số phút<input type="number" id="minutes" min="1" max="180" value="${Math.min(20, most)}"></label></div><p class="dim">Được đổi đáp án tới khi nộp. Hết giờ bài tự nộp.</p>`
     : '<label class="check"><input type="checkbox" id="random" checked> Trộn thứ tự thẻ</label>'
 }
 ${deck.session ? '<p class="warn">Bắt đầu lượt mới sẽ thay lượt đang làm của bộ này.</p><button class="wide" data-act="continueOld">Tiếp tục lượt cũ</button>' : ''}<button class="primary wide" id="begin">Bắt đầu</button>`,
@@ -567,7 +552,7 @@ function choiceButtons({ a, k }, picked, graded) {
   return `<div class="choices">${a
     .map(
       (x, j) =>
-        `<button class="ans ${graded ? (j === k ? 'yes' : picked === j ? 'no' : '') : picked === j ? 'picked' : ''}" ${graded ? 'disabled' : `aria-pressed="${picked === j}"`} data-act="answer" data-arg="${j}"><b>${'ABCD'[j]}</b><span>${esc(x)}</span></button>`,
+        `<button class="ans ${graded ? (j === k ? 'yes' : picked === j ? 'no' : '') : picked === j ? 'picked' : ''}" ${graded ? 'disabled' : `aria-pressed="${picked === j}"`} data-act="answer" data-arg="${j}"><b class="letter">${'ABCD'[j]}</b><span>${esc(x)}</span></button>`,
     )
     .join('')}</div>`;
 }
@@ -582,7 +567,7 @@ function render(top = false) {
   const filled = s.mode === 2 ? Object.keys(s.answers).length : s.pos + (done ? 1 : 0);
   let body;
   if (s.mode === 2)
-    body = `<section class="sheet"><h1 class="studyq">${esc(c.q)}</h1>${choiceButtons(s.choices[i], done?.pick)}</section>
+    body = `<section class="box"><h1 class="studyq">${esc(c.q)}</h1>${choiceButtons(s.choices[i], done?.pick)}</section>
 <div class="bar"><button data-act="go" data-arg="${s.pos - 1}" ${s.pos ? '' : 'disabled'}>Câu trước</button><button class="primary" data-act="handIn">Nộp bài</button><button data-act="go" data-arg="${s.pos + 1}" ${last ? 'disabled' : ''}>Câu sau</button></div>
 <nav class="map" aria-label="Các câu trong đề">${s.order.map((id, n) => `<button class="${s.answers[id] ? 'filled' : ''}" data-act="go" data-arg="${n}" ${n === s.pos ? 'aria-current="true"' : ''} aria-label="Câu ${n + 1}${s.answers[id] ? ', đã chọn' : ''}">${n + 1}</button>`).join('')}</nav>`;
   else if (s.mode) {
@@ -590,7 +575,7 @@ function render(top = false) {
       s.choice = options(c);
       save();
     }
-    body = `<section class="sheet"><h1 class="studyq">${esc(c.q)}</h1>${s.choice.claim && !done ? '<label class="field">Câu trả lời<input id="fill" type="text" autocomplete="off"></label><button id="checkFill" class="primary wide">Kiểm tra</button>' : ''}${choiceButtons(s.choice, done?.pick, !!done)}
+    body = `<section class="box"><h1 class="studyq">${esc(c.q)}</h1>${s.choice.claim && !done ? '<label class="field">Câu trả lời<input id="fill" type="text" autocomplete="off"></label><button id="checkFill" class="primary wide">Kiểm tra</button>' : ''}${choiceButtons(s.choice, done?.pick, !!done)}
 ${done ? `<div role="status" class="expl ${done.ok ? 'yes' : 'no'}"><b>${done.ok ? 'Chính xác!' : 'Đáp án đúng: ' + esc(c.a)}</b><p>${esc(c.text)}</p><small>${esc(c.src)}</small></div><button class="primary wide" id="next" data-act="next">${last ? 'Xem kết quả' : 'Câu tiếp theo'}</button>` : ''}</section>`;
   } else
     body = `${twoSided('flip', 'flip', `<strong>${esc(c.q)}</strong>`, `<strong>${esc(c.a)}</strong>`)}<div id="under">${hint}</div>`;
@@ -608,13 +593,13 @@ ${done ? `<div role="status" class="expl ${done.ok ? 'yes' : 'no'}"><b>${done.ok
     };
   }
 }
-const hint = '<p class="muted hint">Tự trả lời trước khi lật. Trên máy tính, bấm phím cách để lật.</p>';
+const hint = '<p class="dim hint">Tự trả lời trước khi lật. Trên máy tính, bấm phím cách để lật.</p>';
 function flip() {
   const c = deck.cards[deck.session.order[deck.session.pos]],
     back = turn($('flip'));
   $('flip').focus({ preventScroll: true }); // để phím Tab đi tiếp tới các nút đánh giá
   $('under').innerHTML = back
-    ? `<p class="muted hint" id="ask">Bạn nhớ thẻ này tới đâu?</p><div class="grades" role="group" aria-labelledby="ask">${GRADES.map((g, n) => `<button class="g${n + 1}" data-act="rate" data-arg="${n + 1}"><b>${g}</b><small>${interval(schedule(c, n + 1).scheduled_days)}</small></button>`).join('')}</div><div class="rec">${source(c)}</div>`
+    ? `<p class="dim hint" id="ask">Bạn nhớ thẻ này tới đâu?</p><div class="grades" role="group" aria-labelledby="ask">${GRADES.map((g, n) => `<button class="g${n + 1}" data-act="rate" data-arg="${n + 1}"><b>${g}</b><small>${interval(schedule(c, n + 1).scheduled_days)}</small></button>`).join('')}</div><div class="rec">${source(c)}</div>`
     : hint;
 }
 function answer(j) {
@@ -706,8 +691,8 @@ function finish(right) {
   const other = !s.mode && cache.some((d) => dueCount(d));
   screen(
     'done',
-    `<div class="center"><section class="sheet score"><p>${esc(deck.title)}</p><b class="big">${s.mode === 2 ? ((10 * right) / n).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) : right + '/' + n}</b><p>${s.mode === 2 ? `điểm, đúng ${right} trên ${n} câu` : s.mode ? 'câu đúng' : 'thẻ đã nhớ'}</p>
-<div class="row">${b ? `<button class="primary" id="redo">Ôn lại ${b} câu</button>` : ''}${other ? '<button data-act="review">Ôn tiếp thẻ đến hạn</button>' : ''}<button data-act="view">Về bộ thẻ</button></div></section>
+    `<div class="center"><section class="hero score"><div><p>${esc(deck.title)}</p><b class="big">${s.mode === 2 ? ((10 * right) / n).toLocaleString('vi-VN', { maximumFractionDigits: 1 }) : right + '/' + n}</b><p>${s.mode === 2 ? `điểm, đúng ${right} trên ${n} câu` : s.mode ? 'câu đúng' : 'thẻ đã nhớ'}</p>
+<div class="row">${b ? `<button class="lime" id="redo">Ôn lại ${b} câu</button>` : ''}${other ? '<button class="darkbtn" data-act="review">Ôn tiếp thẻ đến hạn</button>' : ''}<button class="darkbtn" data-act="view">Về bộ thẻ</button></div></div></section>
 ${s.miss
   .map((i) => {
     const c = deck.cards[i],
@@ -741,11 +726,11 @@ async function stats() {
     `<div class="center"><div class="bar"><h1>Thống kê học tập</h1><button class="link" data-act="home">Trang chính</button></div>
 ${
   s.total
-    ? `<dl class="facts"><div><dt>Lượt trả lời hôm nay</dt><dd>${s.today}</dd></div><div><dt>Số ngày học liên tiếp</dt><dd>${s.streak}</dd></div><div><dt>Tỉ lệ đúng</dt><dd>${Math.round((100 * s.right) / s.total)}%</dd></div></dl>
-<section class="sheet"><h2>Lượt trả lời trong 14 ngày qua</h2>${bars(s.perDay, -13, 'lượt trả lời')}</section>
-<section class="sheet"><h2>Thẻ đến hạn trong 7 ngày tới</h2>${bars(s.ahead, 0, 'thẻ đến hạn')}</section>
-${s.decks.length ? `<section class="sheet"><h2>Từng bộ thẻ</h2><table><thead><tr><th scope="col">Bộ thẻ</th><th scope="col">Lượt</th><th scope="col">Đúng</th></tr></thead><tbody>${s.decks.map((d) => `<tr><th scope="row">${esc(d.title)}</th><td>${d.n}</td><td>${rate(d)}%</td></tr>`).join('')}</tbody></table></section>` : ''}
-${s.hard.length ? `<section class="sheet"><h2>Thẻ hay sai nhất</h2>${s.hard.map((c) => `<div class="rec"><p class="q">${esc(c.q)}</p><p class="a">${esc(c.a)}</p><p class="mine">Sai ${c.n} lần</p></div>`).join('')}</section>` : ''}`
+    ? `<dl class="stats facts"><div><dt>Lượt trả lời hôm nay</dt><dd>${s.today}</dd></div><div><dt>Số ngày học liên tiếp</dt><dd>${s.streak}</dd></div><div><dt>Tỉ lệ đúng</dt><dd>${Math.round((100 * s.right) / s.total)}%</dd></div></dl>
+<section class="box"><h2>Lượt trả lời trong 14 ngày qua</h2>${bars(s.perDay, -13, 'lượt trả lời')}</section>
+<section class="box"><h2>Thẻ đến hạn trong 7 ngày tới</h2>${bars(s.ahead, 0, 'thẻ đến hạn')}</section>
+${s.decks.length ? `<section class="box"><h2>Từng bộ thẻ</h2><table><thead><tr><th scope="col">Bộ thẻ</th><th scope="col">Lượt</th><th scope="col">Đúng</th></tr></thead><tbody>${s.decks.map((d) => `<tr><th scope="row">${esc(d.title)}</th><td>${d.n}</td><td>${rate(d)}%</td></tr>`).join('')}</tbody></table></section>` : ''}
+${s.hard.length ? `<section class="box"><h2>Thẻ hay sai nhất</h2>${s.hard.map((c) => `<div class="rec"><p class="q">${esc(c.q)}</p><p class="a">${esc(c.a)}</p><p class="mine">Sai ${c.n} lần</p></div>`).join('')}</section>` : ''}`
     : '<p class="empty">Chưa có dữ liệu. Lật vài thẻ hoặc làm một lượt trắc nghiệm, kết quả sẽ hiện ở đây.</p>'
 }</div>`,
   );
@@ -763,7 +748,11 @@ const actions = {
   demo,
   generate,
   cancel: () => abort.abort(),
-  peek: (_, el) => turn(el),
+  toMaker: () => $('maker').scrollIntoView(),
+  openResume(i) {
+    deck = cache[i];
+    resume();
+  },
   review,
   stats,
   backup,
