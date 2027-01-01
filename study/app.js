@@ -1,3 +1,5 @@
+import {priority,localQuiz} from './local.js';
+import {configure} from './connect.js';
 import { esc, key, mix, tidy, uid, wait } from './text.js';
 import { extract, importTsv } from './extract.js';
 import { addText, readDoc } from './read.js';
@@ -107,8 +109,8 @@ const sample =
 const maker = `<section class="box" id="maker"><h2>Tạo bộ thẻ mới</h2><div class="split"><div>
   <div class="tabs"><button id="ft" class="on" data-act="tab" data-arg="0">Tải tài liệu</button><button id="pt" data-act="tab" data-arg="1">Dán văn bản</button></div>
   <div id="fileBox">
-    <input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv">
-    <button id="drop" class="drop" data-act="browse"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="22" fill="#d5f0df"/><path d="M22 27V11m-7 7 7-7 7 7M11 26v6h22v-6" fill="none" stroke="#08675c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Chọn file hoặc kéo thả vào đây</strong><span class="small dim">PDF, DOCX, PPTX, TXT, MD, TSV hoặc ZIP, tối đa 250 MB</span></button>
+    <input type="file" multiple id="files" hidden accept=".pdf,.docx,.pptx,.txt,.md,.zip,.tsv,.jpg,.jpeg,.png,.webp">
+    <button id="drop" class="drop" data-act="browse"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="22" fill="#d5f0df"/><path d="M22 27V11m-7 7 7-7 7 7M11 26v6h22v-6" fill="none" stroke="#08675c" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><strong>Chọn file hoặc kéo thả vào đây</strong><span class="small dim">PDF, DOCX, PPTX, TXT, MD, TSV, ZIP, JPG, PNG hoặc WebP, tối đa 250 MB</span></button>
     <div id="chosen" class="filelist"></div>
   </div>
   <div id="textBox" hidden>
@@ -117,6 +119,9 @@ const maker = `<section class="box" id="maker"><h2>Tạo bộ thẻ mới</h2><d
   <div class="form">
     <label class="field">Tên bộ thẻ<input type="text" maxlength="90" id="title" placeholder="Để trống thì lấy tên tài liệu"></label>
     <label class="field">Số thẻ tối đa<select id="limit"><option>10</option><option selected>20</option><option>50</option><option>100</option><option>200</option></select></label>
+    <label class="check"><input type="checkbox" id="ocr"> Đọc ảnh và PDF scan (OCR)</label>
+    <label class="check"><input type="checkbox" id="ai"> Tạo câu hỏi bằng AI trên máy</label>
+    <p class="small dim">OCR tải dữ liệu ngôn ngữ lần đầu. AI cần trình duyệt hỗ trợ ngôn ngữ tài liệu, xử lý tối đa 12 đoạn, 60 thẻ. Nếu không khả dụng, web dùng từ khóa.</p>
     <button class="primary wide" id="build" data-act="generate">Tạo bộ thẻ</button>
     <button class="wide" id="cancel" data-act="cancel" hidden>Hủy</button>
     <div class="warn" id="status" role="status"></div>
@@ -168,7 +173,7 @@ function today() {
 ${open < 0 ? '' : `<div class="box resume"><div><b>${esc(cache[open].title)}</b><br><span class="small dim">Đang ${MODES[cache[open].session.mode]}, ${cache[open].session.pos + 1}/${cache[open].session.order.length}</span></div><button class="primary" data-act="openResume" data-arg="${open}">Tiếp tục →</button></div>`}`;
 }
 function library() {
-  return `<div class="bar tools"><h2>Bộ thẻ của bạn</h2><div class="row">${cache.length ? '<button class="small" data-act="backup">Sao lưu</button>' : ''}<button class="small" data-act="pickBackup">Khôi phục</button><input type="file" id="restore" accept=".json" hidden></div></div>
+  return `<div class="bar tools"><h2>Bộ thẻ của bạn</h2><div class="row">${cache.length ? '<button class="small" data-act="backup">Sao lưu</button>' : ''}<button class="small" data-act="drive">Google Drive</button><button class="small" data-act="pickBackup">Khôi phục</button><input type="file" id="restore" accept=".json" hidden></div></div>
 ${store.ok ? '' : '<p class="warn">Trình duyệt đang chặn lưu dữ liệu. Bộ thẻ sẽ mất khi đóng trang, hãy sao lưu ra file.</p>'}
 ${cache.length ? '<div class="grid">' + cache.map(tile).join('') + '</div>' : '<p class="empty">Chưa có bộ thẻ nào. Bộ đầu tiên sẽ nằm ở đây sau khi bạn tạo.</p>'}`;
 }
@@ -231,7 +236,7 @@ async function generate() {
   const ctx = {
       docs: [],
       notes: [],
-      extent: 0,
+      extent: 0, ocr:$('ocr').checked, ai:$('ai').checked,
       bytes: 0,
       signal,
       status: (s) => signal.aborted || status(s),
@@ -259,7 +264,17 @@ async function generate() {
     const isTsv = (d) => /\.tsv$/i.test(d.src),
       cards = importTsv(docs.filter(isTsv), notes),
       have = new Set(cards.map((c) => key(c.q)));
-    cards.push(
+    if(ctx.ai && docs.some(d=>!isTsv(d))){
+      try{
+        const generated=await Promise.race([localQuiz(docs.filter(d=>!isTsv(d)),limit,ctx),stopped]);
+        cards.push(...generated.filter(c=>!have.has(key(c.q))));
+        notes.unshift('AI trên máy · Hãy kiểm tra giải thích với trích dẫn nguồn.');
+      }catch(error){
+        signal.throwIfAborted();
+        notes.unshift('AI chưa khả dụng. Đã dùng từ khóa. '+error.message);
+      }
+    }
+    if(!cards.some(c=>c.kind==='ai'))cards.push(
       ...extract(
         docs.filter((d) => !isTsv(d)),
         limit,
@@ -290,6 +305,7 @@ async function generate() {
   } catch (e) {
     status(signal.aborted ? 'Đã hủy.' : 'Chưa thể tạo bộ thẻ. ' + e.message);
   } finally {
+    ctx.engine?.terminate();
     busy = false;
     if ($('build')) {
       $('build').disabled = false;
@@ -306,10 +322,11 @@ function openSet(i) {
 function review() {
   deck = cache.reduce((a, b) => (dueCount(b) > dueCount(a) ? b : a));
   const due = deck.cards.map((c, i) => (isDue(c) ? i : -1)).filter((i) => i >= 0);
+  if (deck.session) { view(); return start(0); }
   if (due.length) launch(0, mix(due));
 }
 function source(c) {
-  return `<details><summary>${esc(c.src)}</summary><div class="source">${esc(c.text)}</div></details>`;
+  return `${c.why?'<p class="dim"><b>AI giải thích</b> · '+esc(c.why)+'</p>':''}<details><summary>${esc(c.src)}</summary><div class="source">${esc(c.text)}</div></details>`;
 }
 function view() {
   part = 0;
@@ -323,6 +340,7 @@ function view() {
 <section class="hero"><div><h1>${esc(deck.title)}</h1><p>${list.length} thẻ, ${count((c) => c.know)} đã nhớ, ${count((c) => c.wrong)} câu sai, <span id="starCount">${count((c) => c.star)}</span> đã đánh dấu</p>
 <div class="row"><button class="lime" id="flash" data-act="start" data-arg="0">Lật thẻ${due ? ' (' + due + ' đến hạn)' : ''}</button><button class="darkbtn" id="quiz" data-act="start" data-arg="1">Trắc nghiệm</button><button class="darkbtn" id="exam" data-act="start" data-arg="2">Thi thử</button></div></div></section>
 ${s ? `<button class="wide resume" data-act="resume">Tiếp tục ${MODES[s.mode]} (${s.pos + 1}/${s.order.length})</button>` : ''}
+${!s && list.some(c=>c.wrong||c.sched?.lapses||isDue(c))?`<aside class="focusPlan"><div><b>Gợi ý hôm nay</b><p>Ưu tiên câu sai, thẻ đến hạn và những thẻ bạn hay quên.</p></div><button class="primary" data-act="focusStudy">Ôn ${priority(list).length} thẻ</button></aside>`:''}
 ${deck.notes.length ? '<div class="warn">' + deck.notes.map(esc).join('<br>') + '</div>' : ''}
 <div class="bar"><h2>Các thẻ</h2><button data-act="edit" data-arg="-1">Thêm thẻ</button></div>
 <p class="dim">Thẻ được tạo tự động nên có thể sai. Mở nguồn dưới mỗi thẻ để đối chiếu.</p>
@@ -403,7 +421,7 @@ function edit(i) {
       deck.cards.unshift({ id: uid(), q, a, src: 'Thẻ tự soạn', text: q + ' ' + a, kind: 'pair' });
       return resetEdit();
     }
-    Object.assign(c, { q, a, kind: 'pair' });
+    Object.assign(c, { q, a, kind: 'pair', why:'' });
     const s = deck.session;
     if (s?.mode === 2) delete deck.session;
     else if (s && s.order[s.pos] === i && !s.answers[i]) delete s.choice;
@@ -576,7 +594,7 @@ function render(top = false) {
       save();
     }
     body = `<section class="box"><h1 class="studyq">${esc(c.q)}</h1>${s.choice.claim && !done ? '<label class="field">Câu trả lời<input id="fill" type="text" autocomplete="off"></label><button id="checkFill" class="primary wide">Kiểm tra</button>' : ''}${choiceButtons(s.choice, done?.pick, !!done)}
-${done ? `<div role="status" class="expl ${done.ok ? 'yes' : 'no'}"><b>${done.ok ? 'Chính xác!' : 'Đáp án đúng: ' + esc(c.a)}</b><p>${esc(c.text)}</p><small>${esc(c.src)}</small></div><button class="primary wide" id="next" data-act="next">${last ? 'Xem kết quả' : 'Câu tiếp theo'}</button>` : ''}</section>`;
+${done ? `<div role="status" class="expl ${done.ok ? 'yes' : 'no'}"><b>${done.ok ? 'Chính xác!' : 'Đáp án đúng: ' + esc(c.a)}</b><p>${esc(c.why||c.text)}</p>${c.why?'<blockquote>'+esc(c.text)+'</blockquote>':''}<small>${esc(c.src)}</small></div><button class="primary wide" id="next" data-act="next">${last ? 'Xem kết quả' : 'Câu tiếp theo'}</button>` : ''}</section>`;
   } else
     body = `${twoSided('flip', 'flip', `<strong>${esc(c.q)}</strong>`, `<strong>${esc(c.a)}</strong>`)}<div id="under">${hint}</div>`;
   screen(
@@ -756,6 +774,23 @@ const actions = {
   review,
   stats,
   backup,
+  focusStudy(){if(!deck.session)launch(0,priority(deck.cards))},
+  drive(){
+    if(busy)return;
+    configure(dialog,async()=>{
+      const sets=await run('getAll'),logs=await run('getAll',undefined,'logs');
+      return {sets,logs};
+    },async data=>{
+      const fresh=await run('getAll');
+      const newer=data.sets.filter(d=>!fresh.some(x=>x.id===d.id&&x.time>=d.time));
+      if(newer.length)await run('put',newer);
+      if(data.logs.length)await run('put',data.logs,'logs');
+      otherTabs.postMessage(0);
+      cache=(await run('getAll')).sort((a,b)=>b.time-a.time);
+      home(true);
+      toast('Đã đồng bộ '+data.sets.length+' bộ với Drive.');
+    })
+  },
   pickBackup: () => $('restore').click(),
   openSet,
   view,

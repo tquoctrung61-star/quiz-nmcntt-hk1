@@ -1,4 +1,5 @@
 import { clean, wait } from './text.js';
+import { recognize } from './local.js';
 
 let libPDF;
 export function addText(ctx, src, text) {
@@ -121,6 +122,19 @@ export async function readDoc(ctx, name, data) {
         if (i % 20 === 0) await wait();
       }
     }
+  } else if (['jpg','jpeg','png','webp'].includes(suffix)) {
+    const image = await createImageBitmap(new Blob([data]));
+    try {
+      const scale = Math.min(1,2400/Math.max(image.width,image.height));
+      const canvas = document.createElement('canvas');
+      canvas.width=image.width*scale;
+      canvas.height=image.height*scale;
+      const g=canvas.getContext('2d');
+      g.fillStyle='#fff';
+      g.fillRect(0,0,canvas.width,canvas.height);
+      g.drawImage(image,0,0,canvas.width,canvas.height);
+      addText(ctx,name,await recognize(ctx,canvas));
+    } finally { image.close(); }
   } else if (suffix === 'pdf') {
     libPDF ??= await import('../pdf.min.js');
     libPDF.GlobalWorkerOptions.workerSrc = './pdf.worker.min.js';
@@ -161,12 +175,21 @@ export async function readDoc(ctx, name, data) {
         }
         if (s) lines.push(s);
         let txt = lines.join('\n');
+        if(ctx.ocr && txt.trim().length<5){
+          const size=pg.getViewport({scale:1});
+          const viewport=pg.getViewport({scale:Math.min(3,2200/Math.max(size.width,size.height))});
+          const canvas=document.createElement('canvas');
+          canvas.width=viewport.width;
+          canvas.height=viewport.height;
+          await pg.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
+          txt=await recognize(ctx,canvas);
+        }
         if (txt.trim().length < 5) empty++;
         else addText(ctx, name + ' · Trang ' + i, txt);
         pg.cleanup();
       }
       if (empty)
-        ctx.notes.push(name + ' · ' + empty + ' trang ít hoặc không có chữ. Chưa hỗ trợ OCR ảnh scan.');
+        ctx.notes.push(name + ' · ' + empty + ' trang ít hoặc không có chữ.' + (ctx.ocr?'':' Thử bật OCR.'));
     } finally {
       await task.destroy();
     }
