@@ -36,6 +36,8 @@ export function stamped() {
     './manifest.webmanifest',
     './icons/icon.svg',
     './jszip.min.js',
+    './pdf.min.js',
+    './pdf.worker.min.js',
     ...parts.map((n) => `./study/${n}?v=${v}`),
   ];
   worker = worker
