@@ -992,3 +992,12 @@ dialog::backdrop {
     transition: none !important;
   }
 }
+.focusPlan{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap;padding:18px 22px;border-radius:18px;background:#e2f4e7;color:#10483f}
+.focusPlan p{font-size:14px;margin:4px 0 0}
+#dialogTitle+details,dialog li,dialog p{overflow-wrap:anywhere}
+#maker .check{margin-block:8px}
+@media(prefers-reduced-motion:no-preference){
+@keyframes arrive{from{opacity:.3;transform:translateY(6px)}to{opacity:1;transform:none}}
+.focusPlan,.studyq,.expl,dialog[open]{animation:arrive .17s ease-out}
+button:active:not(.flash){transform:scale(.98)}
+}

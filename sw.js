@@ -1,21 +1,26 @@
 // Chạy offline cho study.html. Phạm vi đăng ký là "./study" nên không đụng tới quiz ở index.html.
-const VERSION = '9912991c';
+const VERSION = '64243771';
 const CACHE = 'lat-the-' + VERSION;
 const FILES = [
   './study.html',
   './manifest.webmanifest',
   './icons/icon.svg',
   './jszip.min.js',
-  './study/app.js?v=9912991c',
-  './study/backup.js?v=9912991c',
-  './study/extract.js?v=9912991c',
-  './study/fsrs.js?v=9912991c',
-  './study/read.js?v=9912991c',
-  './study/schedule.js?v=9912991c',
-  './study/stats.js?v=9912991c',
-  './study/store.js?v=9912991c',
-  './study/style.css?v=9912991c',
-  './study/text.js?v=9912991c'
+  './pdf.min.js',
+  './pdf.worker.min.js',
+  './study/app.js?v=64243771',
+  './study/backup.js?v=64243771',
+  './study/connect.js?v=64243771',
+  './study/drive.js?v=64243771',
+  './study/extract.js?v=64243771',
+  './study/fsrs.js?v=64243771',
+  './study/local.js?v=64243771',
+  './study/read.js?v=64243771',
+  './study/schedule.js?v=64243771',
+  './study/stats.js?v=64243771',
+  './study/store.js?v=64243771',
+  './study/style.css?v=64243771',
+  './study/text.js?v=64243771'
 ];
 
 self.addEventListener('install', (e) => {

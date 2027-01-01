@@ -31,6 +31,9 @@ test('lịch ôn: thẻ đến hạn hiện ở trang chính và ôn được ng
   await page.waitForSelector('#today .lime');
   assert.match(await page.innerText('#today'), /2 thẻ đến hạn trong 1 bộ/);
   await page.click('#today .lime');
+  await page.waitForSelector('[data-act="continueOld"]');
+  assert.equal((await decks(page))[0].session.pos,3);
+  await page.click('#begin');
   assert.match(await page.innerText('.tag'), /1 \/ 2/);
   assert.deepEqual(page.errors, []);
 });
@@ -133,12 +136,49 @@ test('mất mạng vẫn mở và học được, không can thiệp trang quiz 
   await page.context().setOffline(true);
   await page.reload();
   await page.waitForSelector('#build');
+  const maker = await env.browser.newPage();
+  await maker.setContent('<p>Central Processing Unit: processor that executes program instructions</p>');
+  await upload(page,[file('offline.pdf',await maker.pdf())]);
+  assert.equal((await decks(page))[0].cards[0].a, 'Central Processing Unit');
+  await page.click('.logo');
   await paste(page, notes);
   assert.equal((await decks(page))[0].cards.length, 12);
   await page.context().setOffline(false);
   await page.goto(env.url + 'index.html');
   assert.equal(await page.evaluate(() => navigator.serviceWorker.controller), null);
   assert.deepEqual(page.errors, []);
+});
+
+test('đề thi khôi phục cùng đáp án, vị trí, giờ kết thúc và không bị ôn nhanh ghi đè', async () => {
+  const p = await open(env);
+  await p.clock.install();
+  await paste(p, notes);
+  await p.click('#flash');
+  await p.click('#begin');
+  await p.click('#flip');
+  await p.click('.g1');
+  await p.click('.logo');
+  await p.clock.fastForward(days(3));
+  await p.reload();
+  await p.click('.deck');
+  await p.click('#exam');
+  await p.click('#begin');
+  await p.locator('.ans').first().click();
+  await p.click('text=Câu sau');
+  await p.click('.logo');
+  const old = (await decks(p))[0].session;
+  assert.equal(old.mode,2);
+  assert.equal(old.pos,1);
+  await p.click('#today .lime');
+  await p.click('[data-act="continueOld"]');
+  assert.deepEqual((await decks(p))[0].session,old);
+  await p.click('.logo');
+  const [d] = await Promise.all([p.waitForEvent('download'),p.click('text=Sao lưu')]);
+  const other = await open(env);
+  await other.setInputFiles('#restore',file('restore.json',await readFile(await d.path())));
+  await other.click('[data-act="openResume"]');
+  assert.deepEqual((await decks(other))[0].session,old);
+  assert.deepEqual(other.errors,[]);
 });
 
 test('chính sách bảo mật chặn mã lạ và kết nối ra ngoài', async () => {
